@@ -5,6 +5,7 @@
   "main": "dist/main/index.js",
   "scripts": {
     "sync:icons": "node ./scripts/sync-native-icon-assets.cjs",
+    "build:icon": "node ./scripts/build-app-icon.cjs",
     "dev": "concurrently \"vite\" \"tsc -p tsconfig.main.json --watch\" \"electron .\"",
     "build": "tsc -p tsconfig.main.json && vite build",
     "start": "electron .",

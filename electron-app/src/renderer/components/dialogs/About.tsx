@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useArchive } from '../../hooks/useArchive';
-import appIcon from '../../assets/ziporzoom-icon.png';
+import appIcon from '../../assets/ziporzoom-mark.svg';
 
 export const About: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive } from '../hooks/useArchive';
 import type { Preferences, WatchActivity, WatchRule } from '../types';
-import appIcon from '../assets/ziporzoom-icon.png';
+import appIcon from '../assets/ziporzoom-mark.svg';
 
 const defaultPrefs: Preferences = {
   defaultFormat: 'zip',
