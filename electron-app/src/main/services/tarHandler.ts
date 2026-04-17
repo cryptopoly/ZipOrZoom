@@ -244,19 +244,12 @@ function parseTarVerbose(output: string): ArchiveItem[] {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    // Format: permissions owner/group size date time path
-    // Example: drwxr-xr-x  0 user   group   0 Jan 15 10:30 folder/
     const parts = trimmed.split(/\s+/);
-    if (parts.length < 9) continue;
+    const parsed = parseTarVerboseLine(parts);
+    if (!parsed) continue;
 
-    const permissions = parts[0];
+    const { permissions, size, rawPath, modificationDate } = parsed;
     const isDir = permissions.startsWith('d');
-    const size = parseInt(parts[4], 10) || 0;
-    const monthStr = parts[5];
-    const dayStr = parts[6];
-    const timeOrYear = parts[7];
-    // Path is everything from parts[8] onward (may contain spaces)
-    const rawPath = parts.slice(8).join(' ');
 
     const cleanPath = rawPath.startsWith('./') ? rawPath.slice(2) : rawPath;
     if (!cleanPath) continue;
@@ -276,7 +269,7 @@ function parseTarVerbose(output: string): ArchiveItem[] {
       isDirectory: isActualDir,
       size,
       compressedSize: 0,
-      modificationDate: parseTarDate(monthStr, dayStr, timeOrYear),
+      modificationDate,
       permissions: permissions.slice(1),
       crc: undefined,
       compressionMethod: undefined,
@@ -284,6 +277,37 @@ function parseTarVerbose(output: string): ArchiveItem[] {
   }
 
   return items;
+}
+
+function parseTarVerboseLine(parts: string[]): {
+  permissions: string;
+  size: number;
+  rawPath: string;
+  modificationDate?: string;
+} | null {
+  if (
+    parts.length >= 6 &&
+    /^\d{4}-\d{2}-\d{2}$/.test(parts[3]) &&
+    /^(\d{2}:\d{2}|\d{4})$/.test(parts[4])
+  ) {
+    return {
+      permissions: parts[0],
+      size: parseInt(parts[2], 10) || 0,
+      rawPath: parts.slice(5).join(' '),
+      modificationDate: parseIsoLikeTarDate(parts[3], parts[4]),
+    };
+  }
+
+  if (parts.length >= 9) {
+    return {
+      permissions: parts[0],
+      size: parseInt(parts[4], 10) || 0,
+      rawPath: parts.slice(8).join(' '),
+      modificationDate: parseTarDate(parts[5], parts[6], parts[7]),
+    };
+  }
+
+  return null;
 }
 
 function parseTarDate(month: string, day: string, timeOrYear: string): string | undefined {
@@ -305,4 +329,14 @@ function parseTarDate(month: string, day: string, timeOrYear: string): string | 
     const year = parseInt(timeOrYear, 10);
     return new Date(year, monthNum, dayNum).toISOString();
   }
+}
+
+function parseIsoLikeTarDate(datePart: string, timeOrYear: string): string | undefined {
+  if (/^\d{2}:\d{2}$/.test(timeOrYear)) {
+    const value = new Date(`${datePart}T${timeOrYear}:00`);
+    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
+  }
+
+  const value = new Date(`${timeOrYear}-${datePart}T00:00:00`);
+  return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
 }
