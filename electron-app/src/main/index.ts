@@ -5,6 +5,7 @@ import { WatchFolderService } from './services/watchFolderService';
 import { ArchiveWorkflowService } from './services/archiveWorkflowService';
 
 let mainWindow: BrowserWindow | null = null;
+const pendingOpenPaths: string[] = [];
 
 const isDev = !app.isPackaged;
 
@@ -34,6 +35,10 @@ function createWindow(): void {
     mainWindow = null;
   });
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    flushPendingOpenPaths();
+  });
+
   if (isDev) {
     // Load Vite dev server
     const devServerURL = process.env['VITE_DEV_SERVER_URL'] ?? 'http://localhost:5173';
@@ -43,6 +48,31 @@ function createWindow(): void {
     // Load built files
     const indexPath = path.join(__dirname, '..', 'renderer', 'index.html');
     mainWindow.loadFile(indexPath);
+  }
+}
+
+function queueOpenPath(filePath: string): void {
+  if (!filePath) return;
+
+  const resolvedPath = path.resolve(filePath);
+  if (pendingOpenPaths.includes(resolvedPath)) {
+    return;
+  }
+
+  pendingOpenPaths.push(resolvedPath);
+  flushPendingOpenPaths();
+}
+
+function flushPendingOpenPaths(): void {
+  if (!mainWindow || mainWindow.webContents.isLoadingMainFrame()) {
+    return;
+  }
+
+  while (pendingOpenPaths.length > 0) {
+    const nextPath = pendingOpenPaths.shift();
+    if (nextPath) {
+      mainWindow.webContents.send('file-opened', nextPath);
+    }
   }
 }
 
@@ -332,6 +362,7 @@ app.whenReady().then(() => {
   registerIpcHandlers();
   buildMenu();
   createWindow();
+  flushPendingOpenPaths();
 
   app.on('activate', () => {
     // On macOS, re-create window when dock icon is clicked and no windows open
@@ -339,6 +370,21 @@ app.whenReady().then(() => {
       createWindow();
     }
   });
+});
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+
+  if (!app.isReady()) {
+    pendingOpenPaths.push(path.resolve(filePath));
+    return;
+  }
+
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+
+  queueOpenPath(filePath);
 });
 
 app.on('window-all-closed', () => {

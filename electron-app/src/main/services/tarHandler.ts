@@ -4,6 +4,8 @@ import * as os from 'os';
 import { randomUUID } from 'crypto';
 import { run, runRaw, findTool } from './processRunner';
 import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
+import { resolveArchiveSourceContext } from './archiveSourceContext';
+import { formatProcessFailure } from './processError';
 
 const TAR_PATH = process.platform === 'win32' ? 'tar' : '/usr/bin/tar';
 
@@ -116,18 +118,17 @@ export const TarHandler = {
     format: ArchiveFormat,
     options: CreateArchiveOptions
   ): Promise<void> {
-    const parentDir = path.dirname(sources[0]);
-    const sourceNames = sources.map((s) => path.basename(s));
+    const sourceContext = resolveArchiveSourceContext(sources);
     const level = options.compressionLevel;
 
     // For external compressors or custom compression levels, create a plain tar then compress
     if (needsExternalCompressor(format) || (format !== 'tar' && level !== 6)) {
       const tempTar = path.join(os.tmpdir(), `${randomUUID()}.tar`);
       try {
-        const tarArgs = ['-c', '-f', tempTar, '-C', parentDir, ...sourceNames];
+        const tarArgs = ['-c', '-f', tempTar, '-C', sourceContext.cwd, ...sourceContext.inputs];
         const tarResult = await run(TAR_PATH, tarArgs);
         if (!tarResult.succeeded) {
-          throw new Error(`Archive creation failed: ${tarResult.stderr}`);
+          throw new Error(formatProcessFailure('Archive creation failed', tarResult));
         }
         await compressTarFile(tempTar, outputPath, format, level);
       } finally {
@@ -137,11 +138,11 @@ export const TarHandler = {
       const args = ['-c', '-f', outputPath];
       const flag = compressionFlag(format);
       if (flag) args.unshift(flag);
-      args.push('-C', parentDir, ...sourceNames);
+      args.push('-C', sourceContext.cwd, ...sourceContext.inputs);
 
       const result = await run(TAR_PATH, args);
       if (!result.succeeded) {
-        throw new Error(`Archive creation failed: ${result.stderr}`);
+        throw new Error(formatProcessFailure('Archive creation failed', result));
       }
     }
   },
@@ -198,7 +199,7 @@ async function compressTarFile(
     }
     const result = await runRaw(toolPath, [`-${level}`, '-c', tarFile]);
     if (!result.succeeded) {
-      throw new Error(`Archive creation failed: ${result.stderr}`);
+      throw new Error(formatProcessFailure('Archive creation failed', result));
     }
     fs.writeFileSync(outputPath, result.stdoutBuffer);
     return;
@@ -227,7 +228,7 @@ async function compressTarFile(
 
   const result = await runRaw(toolPath, args);
   if (!result.succeeded) {
-    throw new Error(`Archive creation failed: ${result.stderr}`);
+    throw new Error(formatProcessFailure('Archive creation failed', result));
   }
   fs.writeFileSync(outputPath, result.stdoutBuffer);
 }

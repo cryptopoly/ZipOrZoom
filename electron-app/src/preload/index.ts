@@ -275,6 +275,10 @@ const api = {
     return ipcRenderer.invoke('app:getPlatform');
   },
 
+  setAsDefaultArchiveHandler() {
+    return ipcRenderer.invoke('app:setAsDefaultArchiveHandler');
+  },
+
   // ── Progress / Events ───────────────────────────────────────────────
   onProgress(callback: (progress: { percent: number; message: string }) => void) {
     const handler = (_event: unknown, progress: { percent: number; message: string }) => callback(progress);

@@ -18,6 +18,7 @@ import { SfxService } from './services/sfxService';
 import { ToolInstallService } from './services/toolInstallService';
 import { CompressionEstimateService } from './services/compressionEstimateService';
 import { DuplicateDetectionService } from './services/duplicateDetectionService';
+import { DefaultArchiveHandlerService } from './services/defaultArchiveHandlerService';
 import { findTool } from './services/processRunner';
 import {
   detectFormat,
@@ -446,6 +447,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('app:getPlatform', () => {
     return process.platform;
+  });
+
+  ipcMain.handle('app:setAsDefaultArchiveHandler', async () => {
+    return DefaultArchiveHandlerService.setAsDefault();
   });
 
   // ──────────────────────────────────────────────────────────

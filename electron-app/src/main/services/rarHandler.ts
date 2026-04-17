@@ -3,6 +3,8 @@ import * as path from 'path';
 import * as os from 'os';
 import { run, findTool } from './processRunner';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
+import { resolveArchiveSourceContext } from './archiveSourceContext';
+import { formatProcessFailure } from './processError';
 
 type RarTool = 'bsdtar' | 'unrar';
 
@@ -145,14 +147,13 @@ export const RarHandler = {
     args.push(outputPath);
 
     // Add sources relative to parent
-    const parentDir = path.dirname(sources[0]);
-    const sourceNames = sources.map((s) => path.basename(s));
-    args.push(...sourceNames);
+    const sourceContext = resolveArchiveSourceContext(sources);
+    args.push(...sourceContext.inputs);
 
     try {
-      const result = await run(rarPath, args, { cwd: parentDir });
+      const result = await run(rarPath, args, { cwd: sourceContext.cwd });
       if (!result.succeeded) {
-        throw new Error(`Archive creation failed: ${result.stderr}${result.stdout}`);
+        throw new Error(formatProcessFailure('Archive creation failed', result));
       }
 
       // Lock archive if requested (irreversible, applied as second pass)
@@ -220,7 +221,7 @@ export const RarHandler = {
 async function lockArchiveWithRar(archivePath: string, rarPath: string): Promise<void> {
   const result = await run(rarPath, ['k', archivePath]);
   if (!result.succeeded) {
-    throw new Error(`Failed to lock archive: ${result.stderr}${result.stdout}`);
+    throw new Error(formatProcessFailure('Failed to lock archive', result));
   }
 }
 

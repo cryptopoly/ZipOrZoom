@@ -4,6 +4,7 @@ import { ZipHandler } from './zipHandler';
 import { TarHandler } from './tarHandler';
 import { SevenZipHandler } from './sevenZipHandler';
 import { RarHandler } from './rarHandler';
+import { formatProcessFailure } from './processError';
 
 /**
  * Central archive dispatcher — detects format and delegates to the correct handler.
@@ -289,7 +290,7 @@ async function standaloneCompressorCreate(
 
   const result = await runRaw(toolPath, args);
   if (!result.succeeded) {
-    throw new Error(`Archive creation failed: ${result.stderr}`);
+    throw new Error(formatProcessFailure('Archive creation failed', result));
   }
   fs.writeFileSync(outputPath, result.stdoutBuffer);
 }

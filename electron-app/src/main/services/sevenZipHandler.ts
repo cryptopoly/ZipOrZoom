@@ -3,6 +3,8 @@ import { run, findTool } from './processRunner';
 import type {
   ArchiveItem, ExtractOptions, CreateArchiveOptions, FileHashResult,
 } from './types';
+import { resolveArchiveSourceContext } from './archiveSourceContext';
+import { formatProcessFailure } from './processError';
 
 function getToolPath(): string | null {
   if (process.platform === 'win32') {
@@ -133,13 +135,12 @@ export const SevenZipHandler = {
     args.push(outputPath);
 
     // Add source files relative to their parent dir
-    const parentDir = require('path').dirname(sources[0]);
-    const sourceNames = sources.map((s) => require('path').basename(s));
-    args.push(...sourceNames);
+    const sourceContext = resolveArchiveSourceContext(sources);
+    args.push(...sourceContext.inputs);
 
-    const result = await run(tool, args, { cwd: parentDir });
+    const result = await run(tool, args, { cwd: sourceContext.cwd });
     if (!result.succeeded) {
-      throw new Error(`Archive creation failed: ${result.stderr}${result.stdout}`);
+      throw new Error(formatProcessFailure('Archive creation failed', result));
     }
   },
 

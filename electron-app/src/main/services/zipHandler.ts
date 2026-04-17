@@ -1,8 +1,9 @@
 import * as fs from 'fs';
-import * as path from 'path';
 import { findTool, run } from './processRunner';
 import { SevenZipHandler } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
+import { resolveArchiveSourceContext } from './archiveSourceContext';
+import { formatProcessFailure } from './processError';
 
 function getUnzipPath(): string | null {
   return process.platform === 'win32' ? findTool('unzip') : '/usr/bin/unzip';
@@ -160,20 +161,19 @@ export const ZipHandler = {
 
     args.push(outputPath);
 
-    const parentDir = path.dirname(sources[0]);
-    const sourceNames = sources.map((s) => path.basename(s));
-    args.push(...sourceNames);
+    const sourceContext = resolveArchiveSourceContext(sources);
+    args.push(...sourceContext.inputs);
 
     if (hasComment && options.archiveComment) {
       const stdinData = Buffer.from(options.archiveComment + '\n', 'utf-8');
-      const result = await run(zipPath, args, { cwd: parentDir, stdinData });
+      const result = await run(zipPath, args, { cwd: sourceContext.cwd, stdinData });
       if (!result.succeeded) {
-        throw new Error(`Archive creation failed: ${result.stderr}`);
+        throw new Error(formatProcessFailure('Archive creation failed', result));
       }
     } else {
-      const result = await run(zipPath, args, { cwd: parentDir });
+      const result = await run(zipPath, args, { cwd: sourceContext.cwd });
       if (!result.succeeded) {
-        throw new Error(`Archive creation failed: ${result.stderr}`);
+        throw new Error(formatProcessFailure('Archive creation failed', result));
       }
     }
   },
@@ -252,13 +252,12 @@ async function createWithSevenZip(
 
   args.push(outputPath);
 
-  const parentDir = path.dirname(sources[0]);
-  const sourceNames = sources.map((sourcePath) => path.basename(sourcePath));
-  args.push(...sourceNames);
+  const sourceContext = resolveArchiveSourceContext(sources);
+  args.push(...sourceContext.inputs);
 
-  const result = await run(sevenZipPath, args, { cwd: parentDir });
+  const result = await run(sevenZipPath, args, { cwd: sourceContext.cwd });
   if (!result.succeeded) {
-    throw new Error(`Archive creation failed: ${result.stderr}${result.stdout}`);
+    throw new Error(formatProcessFailure('Archive creation failed', result));
   }
 }
 

@@ -6,8 +6,9 @@
   "scripts": {
     "sync:icons": "node ./scripts/sync-native-icon-assets.cjs",
     "build:icon": "node ./scripts/build-app-icon.cjs",
+    "build:mac-helper": "node ./scripts/build-default-handler-helper.cjs",
     "dev": "concurrently \"vite\" \"tsc -p tsconfig.main.json --watch\" \"electron .\"",
-    "build": "tsc -p tsconfig.main.json && vite build",
+    "build": "npm run build:mac-helper && tsc -p tsconfig.main.json && vite build",
     "start": "electron .",
     "package": "npm run build && node ./scripts/run-electron-builder.cjs",
     "package:win": "npm run build && node ./scripts/run-electron-builder.cjs --win",

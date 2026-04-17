@@ -18,6 +18,68 @@ mac:
   notarize: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  extraResources:
+    - from: build/native/ziporzoom-default-handler-helper
+      to: ziporzoom-default-handler-helper
+  fileAssociations:
+    - ext:
+        - zip
+      name: ZIP Archive
+      role: Editor
+      rank: Alternate
+    - ext:
+        - tar
+        - tgz
+        - tar.gz
+        - tbz2
+        - tbz
+        - tar.bz2
+        - txz
+        - tar.xz
+      name: TAR Archive
+      role: Viewer
+      rank: Alternate
+    - ext:
+        - gz
+      name: GZip Archive
+      role: Viewer
+      rank: Alternate
+    - ext:
+        - bz2
+      name: BZip2 Archive
+      role: Viewer
+      rank: Alternate
+    - ext:
+        - xz
+      name: XZ Archive
+      role: Viewer
+      rank: Alternate
+    - ext:
+        - rar
+      name: RAR Archive
+      role: Editor
+      rank: Alternate
+    - ext:
+        - 7z
+      name: 7-Zip Archive
+      role: Editor
+      rank: Alternate
+    - ext:
+        - zst
+        - tzst
+      name: Zstandard Archive
+      role: Viewer
+      rank: Alternate
+    - ext:
+        - br
+      name: Brotli Archive
+      role: Viewer
+      rank: Alternate
+    - ext:
+        - lz4
+      name: LZ4 Archive
+      role: Viewer
+      rank: Alternate
   target:
     - target: dmg
       arch:

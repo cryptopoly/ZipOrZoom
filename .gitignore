@@ -12,5 +12,6 @@ ZipOrZoom.app/
 electron-app/node_modules/
 electron-app/dist/
 electron-app/release/
+electron-app/build/native/
 electron-app/.env.local
 electron-app/env.local

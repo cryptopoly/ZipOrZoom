@@ -160,6 +160,12 @@ export interface CreateArchiveResult {
   sfxPath?: string;
 }
 
+export interface DefaultArchiveHandlerResult {
+  message: string;
+  updatedExtensions: string[];
+  unresolvedExtensions: string[];
+}
+
 export type SortField = 'name' | 'size' | 'compressedSize' | 'modified' | 'ratio';
 export type SortDirection = 'asc' | 'desc';
 
@@ -231,6 +237,7 @@ declare global {
       pathExists: (path: string) => Promise<boolean>;
       getAppVersion: () => Promise<string>;
       getPlatform: () => Promise<string>;
+      setAsDefaultArchiveHandler: () => Promise<DefaultArchiveHandlerResult>;
       onProgress: (callback: (progress: { percent: number; message: string }) => void) => () => void;
       onUpdateProgress: (callback: (progress: { percent: number; message: string }) => void) => () => void;
       onFileOpened: (callback: (path: string) => void) => () => void;

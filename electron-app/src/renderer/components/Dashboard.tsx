@@ -62,22 +62,23 @@ export const Dashboard: React.FC = () => {
     const baseName = filePaths.length === 1
       ? stripExtension(basename(filePaths[0]))
       : 'Archive';
+    const extension = archiveExtensionForFormat(prefs.defaultFormat);
 
     setIsCompressing(true);
     setCompressStatus(null);
 
     try {
+      const outputPath = await buildQuickArchivePath(destination, baseName, extension, filePaths);
       await window.api.createArchive({
-        name: baseName,
+        name: basename(outputPath),
         destination,
         format: prefs.defaultFormat,
         compressionLevel: prefs.compressionLevel,
         files: filePaths,
       });
 
-      const archivePath = `${destination}/${withExtension(baseName, prefs.defaultFormat)}`;
-      setCompressStatus(`Created ${basename(archivePath)}`);
-      await openArchive(archivePath);
+      setCompressStatus(`Created ${basename(outputPath)}`);
+      await openArchive(outputPath);
     } catch (error) {
       setCompressStatus(error instanceof Error ? `Error: ${error.message}` : 'Error creating archive');
     } finally {
@@ -253,6 +254,50 @@ function stripExtension(fileName: string): string {
 
 function withExtension(name: string, format: string): string {
   return name.endsWith(`.${format}`) ? name : `${name}.${format}`;
+}
+
+async function buildQuickArchivePath(
+  destination: string,
+  baseName: string,
+  extension: string,
+  sourcePaths: string[]
+): Promise<string> {
+  let attempt = 0;
+
+  while (true) {
+    const candidateName = attempt === 0 ? baseName : `${baseName} ${attempt + 1}`;
+    const candidatePath = `${destination}/${withExtension(candidateName, extension)}`;
+
+    const conflictsWithSource = sourcePaths.some((sourcePath) => pathsEqual(sourcePath, candidatePath));
+    const alreadyExists = await window.api.pathExists(candidatePath);
+    if (!conflictsWithSource && !alreadyExists) {
+      return candidatePath;
+    }
+
+    attempt += 1;
+  }
+}
+
+function archiveExtensionForFormat(format: string): string {
+  switch (format) {
+    case 'tar.gz':
+    case 'tar.bz2':
+    case 'tar.xz':
+    case 'tar.zst':
+    case 'tar.br':
+    case 'tar.lz4':
+      return format;
+    default:
+      return format;
+  }
+}
+
+function pathsEqual(left: string, right: string): boolean {
+  return normalizePath(left) === normalizePath(right);
+}
+
+function normalizePath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').replace(/\/+$/, '');
 }
 
 function platformLabel(platformName: string): string {

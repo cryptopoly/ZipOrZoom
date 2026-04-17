@@ -25,17 +25,22 @@ export const Preferences: React.FC = () => {
   const [prefs, setPrefs] = useState<PreferencesType>(defaultPrefs);
   const [isLoading, setIsLoading] = useState(true);
   const [saved, setSaved] = useState(false);
+  const [platform, setPlatform] = useState('unknown');
   const [toolStatus, setToolStatus] = useState<Record<string, { installed: boolean; version?: string; path?: string }>>({});
   const [installingTool, setInstallingTool] = useState<string | null>(null);
   const [toolMessage, setToolMessage] = useState<string | null>(null);
+  const [associationMessage, setAssociationMessage] = useState<string | null>(null);
+  const [isSettingDefaultApp, setIsSettingDefaultApp] = useState(false);
 
   useEffect(() => {
     Promise.all([
       window.api.getPreferences().catch(() => defaultPrefs),
       window.api.getToolStatus().catch(() => ({})),
-    ]).then(([p, tools]) => {
+      window.api.getPlatform().catch(() => 'unknown'),
+    ]).then(([p, tools, platformName]) => {
       setPrefs({ ...defaultPrefs, ...p });
       setToolStatus(tools);
+      setPlatform(platformName);
       setIsLoading(false);
     });
   }, []);
@@ -68,6 +73,19 @@ export const Preferences: React.FC = () => {
       setToolMessage(error instanceof Error ? error.message : `Failed to install ${toolName}.`);
     } finally {
       setInstallingTool(null);
+    }
+  }, []);
+
+  const handleSetDefaultArchiveHandler = useCallback(async () => {
+    setIsSettingDefaultApp(true);
+    setAssociationMessage(null);
+    try {
+      const result = await window.api.setAsDefaultArchiveHandler();
+      setAssociationMessage(result.message);
+    } catch (error) {
+      setAssociationMessage(error instanceof Error ? error.message : 'Failed to update archive associations.');
+    } finally {
+      setIsSettingDefaultApp(false);
     }
   }, []);
 
@@ -236,6 +254,33 @@ export const Preferences: React.FC = () => {
                   Check for updates automatically
                 </label>
               </fieldset>
+
+              {platform === 'darwin' && (
+                <fieldset style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 12 }}>
+                  <legend style={{ fontSize: 12, fontWeight: 600, padding: '0 4px' }}>File Associations</legend>
+                  <div className="form-group">
+                    <label className="form-label">Default Archive App</label>
+                    <div className="text-muted" style={{ fontSize: 12, marginBottom: 10 }}>
+                      Register ZipOrZoom as the default handler for the archive types this bundle advertises.
+                    </div>
+                    <button
+                      className="btn btn-small"
+                      onClick={() => void handleSetDefaultArchiveHandler()}
+                      disabled={isSettingDefaultApp}
+                    >
+                      {isSettingDefaultApp ? 'Updating...' : 'Make ZipOrZoom Default'}
+                    </button>
+                    <div className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>
+                      If Finder keeps one type on another app, use Get Info &gt; Open With &gt; Change All… once for that type.
+                    </div>
+                    {associationMessage && (
+                      <div className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>
+                        {associationMessage}
+                      </div>
+                    )}
+                  </div>
+                </fieldset>
+              )}
 
               {/* CLI Tools */}
               <fieldset style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 12 }}>
