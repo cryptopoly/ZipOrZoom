@@ -2,6 +2,11 @@
 
 A file archive manager available as a native macOS app (Swift) and a cross-platform Electron app.
 
+## Support ZipOrZoom
+
+- [Buy Me a Coffee](https://www.buymeacoffee.com/cryptoraptor)
+- [PayPal Donation](https://www.paypal.com/donate/?hosted_button_id=K9URV2944ZZGU)
+
 ## Native macOS App (Swift)
 
 Requires Swift 5.9+ and macOS 13+.
