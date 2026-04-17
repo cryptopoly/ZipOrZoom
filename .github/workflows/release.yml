@@ -154,16 +154,16 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
-          shopt -s globstar nullglob
+          shopt -s nullglob
           files=()
           for file in \
-            release-artifacts/**/*.dmg \
-            release-artifacts/**/*.zip \
-            release-artifacts/**/*.exe \
-            release-artifacts/**/*.AppImage \
-            release-artifacts/**/*.deb \
-            release-artifacts/**/*.blockmap \
-            release-artifacts/**/latest*.yml
+            release-artifacts/*/*.dmg \
+            release-artifacts/*/*.zip \
+            release-artifacts/*/*.exe \
+            release-artifacts/*/*.AppImage \
+            release-artifacts/*/*.deb \
+            release-artifacts/*/*.blockmap \
+            release-artifacts/*/latest*.yml
           do
             if [ -f "${file}" ]; then
               files+=("${file}")
