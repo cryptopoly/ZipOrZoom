@@ -111,6 +111,7 @@ linux:
   icon: build/icons
   category: Utility
   maintainer: ZipOrZoom
+  executableName: ziporzoom
   target:
     - target: AppImage
       arch:
