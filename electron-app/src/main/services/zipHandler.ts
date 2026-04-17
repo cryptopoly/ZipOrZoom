@@ -100,7 +100,7 @@ export const ZipHandler = {
     if (options.password) args.push('-P', options.password);
     args.push(archivePath);
     if (options.selectedPaths?.length) {
-      args.push(...options.selectedPaths);
+      args.push(...expandSelectedZipPaths(options.selectedPaths));
     }
     args.push('-d', options.destination);
 
@@ -221,6 +221,17 @@ export const ZipHandler = {
     }
   },
 };
+
+function expandSelectedZipPaths(selectedPaths: string[]): string[] {
+  const expanded = new Set<string>();
+  for (const selectedPath of selectedPaths) {
+    expanded.add(selectedPath);
+    if (selectedPath.endsWith('/')) {
+      expanded.add(`${selectedPath}*`);
+    }
+  }
+  return [...expanded];
+}
 
 async function createWithSevenZip(
   outputPath: string,

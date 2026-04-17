@@ -54,7 +54,10 @@ export function normalizeSelectedArchiveEntryPaths(itemPaths?: string[]): string
   }
 
   return itemPaths.map((itemPath) => {
-    const normalized = canonicalizeArchiveEntryPath(itemPath).replace(/\/+$/, '');
+    const canonical = canonicalizeArchiveEntryPath(itemPath);
+    const hadTrailingSlash = /\/+$/.test(canonical);
+    const trimmed = canonical.replace(/\/+$/, '');
+    const normalized = hadTrailingSlash && trimmed.length > 0 ? `${trimmed}/` : trimmed;
     if (!isSafeArchiveEntryPath(normalized)) {
       throw new Error(`Unsafe archive entry path: ${JSON.stringify(itemPath)}`);
     }
