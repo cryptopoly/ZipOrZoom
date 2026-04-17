@@ -141,9 +141,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
-          if ! gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release create "${TAG}" --draft --generate-notes --title "${TAG}"
+          if ! gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --repo "${REPO}" --draft --generate-notes --title "${TAG}"
           fi
 
       - name: Upload packaged binaries
@@ -151,6 +152,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           shopt -s globstar nullglob
           files=()
@@ -173,4 +175,4 @@ jobs:
             exit 1
           fi
 
-          gh release upload "${TAG}" "${files[@]}" --clobber
+          gh release upload "${TAG}" --repo "${REPO}" "${files[@]}" --clobber
