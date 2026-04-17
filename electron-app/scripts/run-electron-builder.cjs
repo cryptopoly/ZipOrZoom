@@ -36,6 +36,7 @@ const result = spawnSync(binaryPath, cliArgs, {
   cwd: projectDir,
   stdio: 'inherit',
   env: process.env,
+  shell: process.platform === 'win32',
 });
 
 if (result.error) {

@@ -1,6 +1,6 @@
 import Foundation
 
 enum AppVersion {
-    static let current = "0.1.3"
-    static let build = 4
+    static let current = "0.1.4"
+    static let build = 5
 }

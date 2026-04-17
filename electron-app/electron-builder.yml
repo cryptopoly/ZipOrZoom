@@ -110,6 +110,7 @@ nsis:
 linux:
   icon: build/icons
   category: Utility
+  maintainer: ZipOrZoom
   target:
     - target: AppImage
       arch:

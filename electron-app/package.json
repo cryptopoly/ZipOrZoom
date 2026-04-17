@@ -1,7 +1,8 @@
 {
   "name": "honeyishrunkthefiles",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "ZipOrZoom - Cross-platform archive manager",
+  "author": "ZipOrZoom",
   "main": "dist/main/index.js",
   "scripts": {
     "sync:icons": "node ./scripts/sync-native-icon-assets.cjs",
