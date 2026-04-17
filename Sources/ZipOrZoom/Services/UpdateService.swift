@@ -24,27 +24,38 @@ enum UpdateError: LocalizedError {
 
 enum UpdateService {
 
+    private static func normalizeSecureUpdateURL(_ rawURL: String) throws -> URL {
+        guard var components = URLComponents(string: rawURL),
+              let scheme = components.scheme?.lowercased() else {
+            throw UpdateError.invalidURL
+        }
+
+        let hostname = components.host?.lowercased()
+        let isLocalhost = hostname == "localhost" || hostname == "127.0.0.1" || hostname == "::1"
+
+        if scheme == "https" || (scheme == "http" && isLocalhost) {
+            guard let url = components.url else { throw UpdateError.invalidURL }
+            return url
+        }
+
+        if scheme == "http" {
+            components.scheme = "https"
+            guard let url = components.url else { throw UpdateError.invalidURL }
+            return url
+        }
+
+        throw UpdateError.invalidURL
+    }
+
     // MARK: - Check for update
 
     static func checkForUpdate(serverURL: String) async throws -> UpdateManifest? {
-        // Enforce HTTPS for update checks to prevent MITM attacks
-        let secureURL: String
-        if serverURL.hasPrefix("http://localhost") || serverURL.hasPrefix("http://127.0.0.1") {
-            // Allow HTTP for local development only
-            secureURL = serverURL
-        } else if serverURL.hasPrefix("http://") {
-            secureURL = "https://" + serverURL.dropFirst("http://".count)
-        } else {
-            secureURL = serverURL
-        }
+        let baseURL = try normalizeSecureUpdateURL(serverURL)
+        let manifestURLString = baseURL.absoluteString.hasSuffix("/")
+            ? "\(baseURL.absoluteString)update/latest.json"
+            : "\(baseURL.absoluteString)/update/latest.json"
 
-        let manifestURLString = secureURL.hasSuffix("/")
-            ? "\(secureURL)update/latest.json"
-            : "\(secureURL)/update/latest.json"
-
-        guard let url = URL(string: manifestURLString) else {
-            throw UpdateError.invalidURL
-        }
+        guard let url = URL(string: manifestURLString) else { throw UpdateError.invalidURL }
 
         let (data, _) = try await URLSession.shared.data(from: url)
         let manifest = try JSONDecoder().decode(UpdateManifest.self, from: data)
@@ -62,9 +73,7 @@ enum UpdateService {
         from manifest: UpdateManifest,
         progressHandler: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
-        guard let downloadURL = URL(string: manifest.downloadURL) else {
-            throw UpdateError.invalidURL
-        }
+        let downloadURL = try normalizeSecureUpdateURL(manifest.downloadURL)
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("ziporzoom-update-\(UUID().uuidString)")

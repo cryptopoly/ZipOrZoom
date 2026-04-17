@@ -24,8 +24,9 @@ export const Dashboard: React.FC = () => {
   const [watchActivity, setWatchActivity] = useState<WatchActivity[]>([]);
   const [prefs, setPrefs] = useState<Preferences>(defaultPrefs);
   const [platform, setPlatform] = useState('cross-platform');
-  const [isCompressing, setIsCompressing] = useState(false);
-  const [compressStatus, setCompressStatus] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [quickActionStatus, setQuickActionStatus] = useState<string | null>(null);
+  const [processingLabel, setProcessingLabel] = useState('Working');
 
   useEffect(() => {
     Promise.all([
@@ -64,8 +65,9 @@ export const Dashboard: React.FC = () => {
       : 'Archive';
     const extension = archiveExtensionForFormat(prefs.defaultFormat);
 
-    setIsCompressing(true);
-    setCompressStatus(null);
+    setIsProcessing(true);
+    setQuickActionStatus(null);
+    setProcessingLabel('Compressing');
 
     try {
       const outputPath = await buildQuickArchivePath(destination, baseName, extension, filePaths);
@@ -77,12 +79,36 @@ export const Dashboard: React.FC = () => {
         files: filePaths,
       });
 
-      setCompressStatus(`Created ${basename(outputPath)}`);
+      setQuickActionStatus(`Created ${basename(outputPath)}`);
       await openArchive(outputPath);
     } catch (error) {
-      setCompressStatus(error instanceof Error ? `Error: ${error.message}` : 'Error creating archive');
+      setQuickActionStatus(error instanceof Error ? `Error: ${error.message}` : 'Error creating archive');
     } finally {
-      setIsCompressing(false);
+      setIsProcessing(false);
+    }
+  };
+
+  const handleQuickExtract = async (archivePaths: string[]) => {
+    if (archivePaths.length === 0) return;
+
+    setIsProcessing(true);
+    setQuickActionStatus(null);
+    setProcessingLabel('Extracting');
+
+    try {
+      for (const archivePath of archivePaths) {
+        await window.api.extractAll(archivePath, dirname(archivePath));
+      }
+
+      setQuickActionStatus(
+        archivePaths.length === 1
+          ? `Extracted ${basename(archivePaths[0])}`
+          : `Extracted ${archivePaths.length} archives`
+      );
+    } catch (error) {
+      setQuickActionStatus(error instanceof Error ? `Error: ${error.message}` : 'Error extracting archive');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -91,6 +117,13 @@ export const Dashboard: React.FC = () => {
     const filePaths = Array.from(event.dataTransfer.files)
       .map((file) => file.path)
       .filter(Boolean);
+
+    if (filePaths.length === 0) return;
+
+    if (filePaths.every(isArchivePath)) {
+      await handleQuickExtract(filePaths);
+      return;
+    }
 
     await handleQuickCompress(filePaths);
   };
@@ -133,23 +166,23 @@ export const Dashboard: React.FC = () => {
         </section>
 
         <section
-          className={`dashboard-dropzone ${isCompressing ? 'is-busy' : ''}`}
+          className={`dashboard-dropzone ${isProcessing ? 'is-busy' : ''}`}
           onDrop={onDrop}
           onDragOver={(event) => event.preventDefault()}
         >
-          {isCompressing ? (
-            <div className="dashboard-drop-copy">Compressing...</div>
+          {isProcessing ? (
+            <div className="dashboard-drop-copy">{processingLabel}...</div>
           ) : (
             <>
               <div className="dashboard-drop-icon">{'\u21E9'}</div>
-              <div className="dashboard-drop-copy">Drop files here to compress instantly</div>
+              <div className="dashboard-drop-copy">Drop files to compress or archives to extract</div>
             </>
           )}
         </section>
 
-        {compressStatus && (
-          <div className={`dashboard-inline-status ${compressStatus.startsWith('Error:') ? 'is-error' : ''}`}>
-            {compressStatus}
+        {quickActionStatus && (
+          <div className={`dashboard-inline-status ${quickActionStatus.startsWith('Error:') ? 'is-error' : ''}`}>
+            {quickActionStatus}
           </div>
         )}
 
@@ -239,12 +272,18 @@ function basename(filePath: string): string {
 }
 
 function dirname(filePath: string): string {
-  const parts = filePath.split(/[\\/]/).filter(Boolean);
-  if (parts.length <= 1) return filePath;
-  const root = filePath.startsWith('/') ? '/' : '';
-  const prefix = /^[A-Za-z]:\\/.test(filePath) ? `${parts[0]}\\` : root;
-  const dirParts = prefix ? parts.slice(1, -1) : parts.slice(0, -1);
-  return `${prefix}${dirParts.join(prefix === '/' ? '/' : filePath.includes('\\') ? '\\' : '/')}` || filePath;
+  const isWindowsPath = /^[A-Za-z]:[\\/]/.test(filePath);
+  const separator = isWindowsPath || filePath.includes('\\') ? '\\' : '/';
+  const normalized = separator === '\\'
+    ? filePath.replace(/\//g, '\\')
+    : filePath.replace(/\\/g, '/');
+  const trimmed = normalized.replace(separator === '\\' ? /\\+$/ : /\/+$/, '');
+  const lastSeparator = trimmed.lastIndexOf(separator);
+
+  if (lastSeparator < 0) return filePath;
+  if (separator === '/' && lastSeparator === 0) return '/';
+  if (isWindowsPath && lastSeparator <= 2) return trimmed.slice(0, lastSeparator + 1);
+  return trimmed.slice(0, lastSeparator);
 }
 
 function stripExtension(fileName: string): string {
@@ -290,6 +329,35 @@ function archiveExtensionForFormat(format: string): string {
     default:
       return format;
   }
+}
+
+function isArchivePath(filePath: string): boolean {
+  const lowercasedPath = filePath.toLowerCase();
+  const knownExtensions = [
+    '.tar.gz',
+    '.tar.bz2',
+    '.tar.xz',
+    '.tar.zst',
+    '.tar.br',
+    '.tar.lz4',
+    '.tgz',
+    '.tbz2',
+    '.tbz',
+    '.txz',
+    '.tzst',
+    '.zip',
+    '.rar',
+    '.7z',
+    '.tar',
+    '.gz',
+    '.bz2',
+    '.xz',
+    '.zst',
+    '.br',
+    '.lz4',
+  ];
+
+  return knownExtensions.some((extension) => lowercasedPath.endsWith(extension));
 }
 
 function pathsEqual(left: string, right: string): boolean {

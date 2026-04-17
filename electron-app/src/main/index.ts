@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, shell } from 'electron';
+import { app, BrowserWindow, Menu, dialog, shell, session } from 'electron';
 import * as path from 'path';
 import { registerIpcHandlers } from './ipc';
 import { WatchFolderService } from './services/watchFolderService';
@@ -8,6 +8,9 @@ let mainWindow: BrowserWindow | null = null;
 const pendingOpenPaths: string[] = [];
 
 const isDev = !app.isPackaged;
+const devServerURL = process.env['VITE_DEV_SERVER_URL'] ?? 'http://localhost:5173';
+
+app.enableSandbox();
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -22,7 +25,7 @@ function createWindow(): void {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -35,13 +38,19 @@ function createWindow(): void {
     mainWindow = null;
   });
 
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedAppNavigation(url)) {
+      event.preventDefault();
+    }
+  });
+
   mainWindow.webContents.on('did-finish-load', () => {
     flushPendingOpenPaths();
   });
 
   if (isDev) {
     // Load Vite dev server
-    const devServerURL = process.env['VITE_DEV_SERVER_URL'] ?? 'http://localhost:5173';
     mainWindow.loadURL(devServerURL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
@@ -354,11 +363,43 @@ function buildMenu(): void {
   Menu.setApplicationMenu(menu);
 }
 
+function isAllowedAppNavigation(targetURL: string): boolean {
+  if (targetURL === 'about:blank') {
+    return true;
+  }
+
+  if (isDev) {
+    try {
+      const target = new URL(targetURL);
+      const devOrigin = new URL(devServerURL).origin;
+      return target.origin === devOrigin;
+    } catch {
+      return false;
+    }
+  }
+
+  return targetURL.startsWith('file://');
+}
+
+function registerSecurityPolicies(): void {
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-attach-webview', (event) => {
+      event.preventDefault();
+    });
+  });
+
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+}
+
 // ──────────────────────────────────────────────────────────
 //  App lifecycle
 // ──────────────────────────────────────────────────────────
 
 app.whenReady().then(() => {
+  registerSecurityPolicies();
   registerIpcHandlers();
   buildMenu();
   createWindow();

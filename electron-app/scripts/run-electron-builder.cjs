@@ -32,10 +32,6 @@ const binaryName = process.platform === 'win32' ? 'electron-builder.cmd' : 'elec
 const binaryPath = path.join(projectDir, 'node_modules', '.bin', binaryName);
 const cliArgs = process.argv.slice(2);
 
-if (shouldInjectMacNotaryTeamId(cliArgs) && process.env.APPLE_TEAM_ID) {
-  cliArgs.push(`--config.mac.notarize.teamId=${process.env.APPLE_TEAM_ID}`);
-}
-
 const result = spawnSync(binaryPath, cliArgs, {
   cwd: projectDir,
   stdio: 'inherit',
@@ -82,16 +78,4 @@ function parseEnvFile(contents) {
   }
 
   return env;
-}
-
-function shouldInjectMacNotaryTeamId(args) {
-  if (args.some(arg => arg.startsWith('--config.mac.notarize.teamId='))) {
-    return false;
-  }
-
-  if (args.length === 0) {
-    return true;
-  }
-
-  return args.some(arg => ['-m', '--mac', '--macos'].includes(arg));
 }

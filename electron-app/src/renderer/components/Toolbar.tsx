@@ -20,6 +20,7 @@ const Divider: React.FC = () => <div className="toolbar-divider" />;
 export const Toolbar: React.FC = () => {
   const archiveURL = useArchive((s) => s.archiveURL);
   const selectedItems = useArchive((s) => s.selectedItems);
+  const closeArchive = useArchive((s) => s.closeArchive);
   const setDialog = useArchive((s) => s.setDialog);
   const deleteSelected = useArchive((s) => s.deleteSelected);
   const requestSearchFocus = useArchive((s) => s.requestSearchFocus);
@@ -116,6 +117,12 @@ export const Toolbar: React.FC = () => {
 
       <Divider />
 
+      <ToolbarButton
+        icon={'\u2302'}
+        label="Home"
+        onClick={closeArchive}
+        disabled={!hasArchive}
+      />
       <ToolbarButton
         icon={'\uD83D\uDCC1'}
         label="Open"

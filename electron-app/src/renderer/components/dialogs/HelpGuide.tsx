@@ -15,49 +15,107 @@ type GuideSection = {
 
 const sections: GuideSection[] = [
   {
-    icon: '\uD83D\uDCE6',
-    title: 'Opening & Creating',
+    icon: '\u2302',
+    title: 'Dashboard & Getting Started',
     items: [
-      { title: 'Open archive', description: 'Open a ZIP, TAR, RAR, 7Z, or other supported archive from the file picker.', shortcut: 'Ctrl/Cmd+O' },
-      { title: 'Create archive', description: 'Create a new archive with format, compression, and optional password settings.', shortcut: 'Ctrl/Cmd+N' },
-      { title: 'Quick compress', description: 'Drop files onto the dashboard to create a new archive instantly using your default format.' },
-      { title: 'Recent archives', description: 'Reopen one of your recently opened archives directly from the dashboard.' },
+      { title: 'Open archive', description: 'Open a ZIP, TAR, GZ, BZ2, XZ, ZSTD, Brotli, LZ4, RAR, 7Z, or other supported archive from the file picker.', shortcut: 'Ctrl/Cmd+O' },
+      { title: 'Create archive', description: 'Open the Create Archive dialog to build a new archive from files or folders.', shortcut: 'Ctrl/Cmd+N' },
+      { title: 'Smart dashboard drop', description: 'Drop files or folders onto the dashboard to compress them immediately. Drop existing archives onto the dashboard to extract them immediately.' },
+      { title: 'Home button', description: 'Use the toolbar Home button to close the current archive and return to the dashboard.' },
+      { title: 'Recent archives', description: 'Reopen recently used archives from the dashboard or the Recent Archives dialog.' },
+      { title: 'Close archive', description: 'Close the current archive and return to the dashboard.', shortcut: 'Ctrl/Cmd+W' },
+    ],
+  },
+  {
+    icon: '+',
+    title: 'Creating & Updating Archives',
+    items: [
+      { title: 'Format and level', description: 'Choose the output format and compression level for new archives. Tool-backed formats appear when their support tools are installed.' },
+      { title: 'Passwords and encryption', description: 'Create encrypted ZIP, RAR, and 7Z archives with password confirmation.' },
+      { title: 'Split volumes', description: 'Split a new archive into multiple parts using KB, MB, or GB sizes.' },
+      { title: 'Self-extracting archives', description: 'Create ZIP-based self-extracting archives for the current platform family when supported.' },
+      { title: 'Update modes', description: 'Add, Update, Freshen, or Synchronize an existing archive instead of always creating a fresh one.' },
+      { title: 'Solid archive mode', description: 'Enable solid archive mode for RAR and 7Z when you want better compression on similar files.' },
+      { title: 'Recovery record', description: 'Add a recovery record to RAR archives for better resilience.' },
+      { title: 'Lock archive', description: 'Lock a RAR archive after creation so it cannot be modified again.' },
+      { title: 'Archive comment', description: 'Write comments into ZIP and RAR archives.' },
+      { title: '7Z tuning', description: 'Adjust 7Z method, dictionary size, word size, and thread count.' },
+      { title: 'Estimate size', description: 'Estimate compressed size before creating an archive.' },
+      { title: 'Duplicate scan', description: 'Detect duplicate source files before creating an archive.' },
+      { title: 'Presets in create flow', description: 'Use saved presets to prefill format and advanced creation settings.' },
     ],
   },
   {
     icon: '\u2B07',
-    title: 'Extracting & Viewing',
+    title: 'Extracting, Viewing & Opening Files',
     items: [
-      { title: 'Extract files', description: 'Extract all or selected files to a destination folder.', shortcut: 'Ctrl/Cmd+E' },
-      { title: 'Test archive', description: 'Run an integrity check against the current archive.', shortcut: 'Ctrl/Cmd+T' },
-      { title: 'View file', description: 'Open a selected file from inside the archive in its default app.' },
-      { title: 'Quick preview', description: 'Press Space to preview the selected file without fully extracting the whole archive.', shortcut: 'Space' },
-      { title: 'Drag files out', description: 'Drag selected archive items straight to Finder, Explorer, or your Linux desktop to extract on drop.' },
+      { title: 'Extract all or selected', description: 'Extract the whole archive or only the items you selected in the file list.', shortcut: 'Ctrl/Cmd+E' },
+      { title: 'Extract preferences', description: 'Extraction honors settings such as extract-to-subfolder, overwrite handling, open-after-extract, and delete-after-extract.' },
+      { title: 'View file', description: 'Open a selected archive item in its default app by extracting it to a temporary location.' },
+      { title: 'Quick preview', description: 'Press Space to preview the selected file without manually extracting the whole archive first.', shortcut: 'Space' },
+      { title: 'Drag files out', description: 'Drag selected archive items directly into Finder, Explorer, or your Linux desktop to extract on drop.' },
+      { title: 'Password prompt', description: 'If an archive is encrypted, ZipOrZoom prompts for the password when opening or extracting it.' },
     ],
   },
   {
     icon: '\uD83D\uDD0D',
-    title: 'Browsing & Analysis',
+    title: 'Browsing & Navigation',
     items: [
       { title: 'Search', description: 'Use the address-bar search field to filter the current archive contents.', shortcut: 'Ctrl/Cmd+F' },
       { title: 'Flat view', description: 'Switch between folder browsing and a flat archive-wide file list.', shortcut: 'Shift+Ctrl/Cmd+L' },
-      { title: 'Archive info', description: 'Open archive metadata, comments, and archive-specific actions from the menu or toolbar.', shortcut: 'Shift+Ctrl/Cmd+I' },
-      { title: 'Benchmark', description: 'Compare compression ratio and throughput across ZIP, TAR.GZ, TAR.BZ2, and TAR.XZ using your own machine.' },
-      { title: 'Hash / checksum', description: 'Generate hashes for files using the Tools actions.' },
+      { title: 'Breadcrumbs', description: 'Navigate inside the archive using the breadcrumb path bar.' },
+      { title: 'Back, Forward, and Up', description: 'Use the navigation buttons to move around the archive hierarchy.' },
+      { title: 'Archive info', description: 'Open archive metadata and archive-specific actions from the menu or toolbar.', shortcut: 'Shift+Ctrl/Cmd+I' },
+      { title: 'Show hidden files', description: 'Toggle hidden file visibility from Preferences when you need to inspect dotfiles or metadata.' },
+    ],
+  },
+  {
+    icon: '\u2692',
+    title: 'Testing, Comparison & Repair',
+    items: [
+      { title: 'Test archive', description: 'Run an integrity check against the current archive.', shortcut: 'Ctrl/Cmd+T' },
+      { title: 'Repair ZIP archives', description: 'Attempt to repair a damaged ZIP archive and produce a repaired copy.' },
+      { title: 'Hash / checksum', description: 'Generate hashes for files from the Tools actions.' },
       { title: 'Archive diff', description: 'Compare two archives and inspect added, removed, or changed items.' },
-      { title: 'Batch operations', description: 'Run common archive actions across multiple files at once.' },
+      { title: 'Archive timeline', description: 'Review archive history and compare related archive versions.' },
+      { title: 'Benchmark', description: 'Compare compression ratio and throughput across supported benchmark formats using your own machine.' },
+    ],
+  },
+  {
+    icon: '\u21BB',
+    title: 'Archive Maintenance & Utilities',
+    items: [
+      { title: 'Add files to an archive', description: 'Add more files to the current archive from the Commands menu or create flow.', shortcut: 'Shift+Ctrl/Cmd+A' },
+      { title: 'Delete from ZIP', description: 'Delete selected files or folders from ZIP archives.' },
+      { title: 'Split existing archives', description: 'Split an existing archive into part files after it has already been created.' },
+      { title: 'Recompress and convert', description: 'Convert an archive to another format with the Rezip / Recompress tools.' },
+      { title: 'Archive comment', description: 'View or edit comments stored inside ZIP and RAR archives.' },
+      { title: 'Lock current archive', description: 'Lock a RAR archive after creation so it cannot be modified again.' },
+      { title: 'Reveal archive', description: 'Show the current archive in Finder, Explorer, or your Linux file manager.' },
+      { title: 'Open in terminal', description: 'Open a terminal in the archive folder for command-line work.' },
     ],
   },
   {
     icon: '\u2699',
-    title: 'Automation & Maintenance',
+    title: 'Automation, Monitoring & Preferences',
     items: [
+      { title: 'Batch operations', description: 'Run common archive actions across multiple files at once.', shortcut: 'Shift+Ctrl/Cmd+B' },
       { title: 'Watch folders', description: 'Monitor folders and auto-compress their contents into archives.' },
-      { title: 'Health dashboard', description: 'Track recent archives and run integrity checks from one place.' },
-      { title: 'Reveal archive', description: 'Show the current archive in Finder, Explorer, or your Linux file manager.' },
-      { title: 'Open in terminal', description: 'Open a terminal in the archive folder for command-line work.' },
-      { title: 'Preferences', description: 'Set default formats, compression levels, extraction behavior, and update settings.' },
+      { title: 'Compression presets', description: 'Save and reuse compression presets.', shortcut: 'Shift+Ctrl/Cmd+P' },
+      { title: 'Health dashboard', description: 'Track archives and run integrity checks from one place.' },
+      { title: 'Preferences', description: 'Set default formats, compression levels, extraction behavior, theme, optional tools, and update settings.' },
+      { title: 'Default archive app', description: 'On the packaged macOS Electron build, Preferences can register ZipOrZoom as the default handler for supported archive types.' },
+      { title: 'Install optional format tools', description: 'Install 7Z, RAR, ZSTD, Brotli, and LZ4 support tools from Preferences when they are missing.' },
+    ],
+  },
+  {
+    icon: '\u24D8',
+    title: 'Help, Updates & Reference',
+    items: [
       { title: 'Keyboard shortcuts', description: 'Open the shortcut reference from the Help menu anytime.', shortcut: 'Ctrl/Cmd+/' },
+      { title: 'Help guide', description: 'Open this in-app guide from the Help menu.', shortcut: 'Ctrl/Cmd+?' },
+      { title: 'About panel', description: 'Review app identity and version information.' },
+      { title: 'Update checks', description: 'Check for app updates from the Help menu and install downloaded updates from the update dialog.' },
     ],
   },
 ];
@@ -98,7 +156,7 @@ export const HelpGuide: React.FC = () => {
         <div className="dialog-body help-guide-body">
           <div className="help-guide-intro">
             <h2>Cross-platform archive manager</h2>
-            <p>Compress, extract, browse, compare, and automate archive workflows from one window.</p>
+            <p>Compress, extract, inspect, compare, repair, and automate archive workflows from one window.</p>
           </div>
 
           <div className="help-guide-search">
@@ -114,11 +172,11 @@ export const HelpGuide: React.FC = () => {
           <div className="help-guide-highlights">
             <div className="help-guide-card">
               <span className="help-guide-card-label is-green">START HERE</span>
-              <p>Open an archive, create a new one, or drop files onto the dashboard to compress them immediately.</p>
+              <p>Open an archive, create a new one, or use the smart dashboard drop zone to compress files and folders or extract existing archives immediately.</p>
             </div>
             <div className="help-guide-card">
               <span className="help-guide-card-label is-orange">GOOD TO KNOW</span>
-              <p>The Electron app is the one packaged for Windows and Linux, so this is the cross-platform surface to improve.</p>
+              <p>Most actions are available from both the toolbar and the menu bar, and the packaged macOS Electron build can also register ZipOrZoom as the default archive app.</p>
             </div>
           </div>
 

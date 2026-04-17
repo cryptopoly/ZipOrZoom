@@ -6,6 +6,7 @@ import { findTool, run } from './processRunner';
 import { FORMAT_EXTENSIONS, detectFormat, type ArchiveFormat } from './types';
 import { ZipHandler } from './zipHandler';
 import { RarHandler } from './rarHandler';
+import { normalizeSelectedArchiveEntryPaths } from './archivePathSafety';
 
 export interface ToolStatusEntry {
   installed: boolean;
@@ -33,8 +34,9 @@ export const ArchiveWorkflowService = {
       selectedPaths: [itemPath],
     });
 
-    const exactPath = path.join(tempDir, itemPath);
-    if (fs.existsSync(exactPath)) {
+    const normalizedItemPath = normalizeSelectedArchiveEntryPaths([itemPath])?.[0] ?? '';
+    const exactPath = path.resolve(tempDir, normalizedItemPath);
+    if (isWithinDirectory(tempDir, exactPath) && fs.existsSync(exactPath)) {
       return exactPath;
     }
 
@@ -336,13 +338,13 @@ function samePath(left: string, right: string): boolean {
 }
 
 function normalizeArchiveEntryPaths(items: string[]): string[] {
-  return items.map((item) => item.replace(/\/$/, ''));
+  return normalizeSelectedArchiveEntryPaths(items) ?? [];
 }
 
 function findExtractedEntry(rootDir: string, itemPath: string): string | null {
-  const normalizedItemPath = itemPath.replace(/\/$/, '');
-  const exactPath = path.join(rootDir, normalizedItemPath);
-  if (fs.existsSync(exactPath)) {
+  const normalizedItemPath = normalizeSelectedArchiveEntryPaths([itemPath])?.[0] ?? '';
+  const exactPath = path.resolve(rootDir, normalizedItemPath);
+  if (isWithinDirectory(rootDir, exactPath) && fs.existsSync(exactPath)) {
     return exactPath;
   }
 
@@ -370,6 +372,12 @@ function findExtractedFile(rootDir: string, targetName: string): string | null {
   }
 
   return null;
+}
+
+function isWithinDirectory(rootDir: string, candidatePath: string): boolean {
+  const normalizedRoot = path.resolve(rootDir);
+  const normalizedCandidate = path.resolve(candidatePath);
+  return normalizedCandidate === normalizedRoot || normalizedCandidate.startsWith(`${normalizedRoot}${path.sep}`);
 }
 
 async function repairZipWithSevenZip(

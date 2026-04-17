@@ -1,5 +1,4 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import * as path from 'path';
 
 // ---------------------------------------------------------------------------
 // Flat API matching the Window.api type declaration in renderer/types/index.ts
@@ -492,7 +491,7 @@ async function handlePostExtract(archivePath: string, destination: string) {
 
 function joinExtractDestination(destination: string, archivePath: string): string {
   const baseName = archiveBaseName(archivePath);
-  return path.join(destination, baseName);
+  return joinFilePath(destination, baseName);
 }
 
 function archiveBaseName(archivePath: string): string {
@@ -529,4 +528,12 @@ function archiveBaseName(archivePath: string): string {
   }
 
   return fileName.slice(0, -matchingExtension.length);
+}
+
+function joinFilePath(parentPath: string, childPath: string): string {
+  if (!parentPath) return childPath;
+
+  const separator = parentPath.includes('\\') && !parentPath.includes('/') ? '\\' : '/';
+  const trimmedParent = parentPath.replace(/[\\/]+$/, '');
+  return `${trimmedParent}${separator}${childPath}`;
 }

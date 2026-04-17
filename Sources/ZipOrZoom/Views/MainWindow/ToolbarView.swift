@@ -92,6 +92,11 @@ struct ToolbarView: View {
 
             Spacer()
 
+            ToolbarButton(icon: "house", label: "Home", shortcut: nil) {
+                vm.closeArchive()
+            }
+            .disabled(vm.archiveURL == nil)
+
             // Quick open button
             Button {
                 let panel = NSOpenPanel()

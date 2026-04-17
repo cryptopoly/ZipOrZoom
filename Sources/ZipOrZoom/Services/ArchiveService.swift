@@ -25,8 +25,11 @@ enum ArchiveService {
             items = StandaloneCompressorHandler.listContents(of: url, format: format)
         }
 
-        // Sanitize: reject entries with path traversal, absolute paths, or excessive length
-        return PathSanitizer.sanitize(items)
+        let safeItems = PathSanitizer.sanitize(items)
+        guard safeItems.count == items.count else {
+            throw ArchiveError.listingFailed("Archive contains unsafe entry paths.")
+        }
+        return safeItems
     }
 
     // MARK: - Extract
@@ -36,19 +39,23 @@ enum ArchiveService {
             throw ArchiveError.unsupportedFormat
         }
 
+        _ = try await listContents(of: url, password: options.password)
+        var normalizedOptions = options
+        normalizedOptions.selectedPaths = try PathSanitizer.normalizeSelectedPaths(options.selectedPaths)
+
         switch format {
         case .zip:
-            try await ZipHandler.extract(archiveURL: url, options: options)
+            try await ZipHandler.extract(archiveURL: url, options: normalizedOptions)
         case .tar, .tarGz, .tarBz2, .tarXz:
-            try await TarHandler.extract(archiveURL: url, format: format, options: options)
+            try await TarHandler.extract(archiveURL: url, format: format, options: normalizedOptions)
         case .tarZst, .tarBr, .tarLz4:
-            try await TarHandler.extract(archiveURL: url, format: format, options: options)
+            try await TarHandler.extract(archiveURL: url, format: format, options: normalizedOptions)
         case .rar:
-            try await RarHandler.extract(archiveURL: url, options: options)
+            try await RarHandler.extract(archiveURL: url, options: normalizedOptions)
         case .sevenZip:
-            try await SevenZipHandler.extract(archiveURL: url, options: options)
+            try await SevenZipHandler.extract(archiveURL: url, options: normalizedOptions)
         case .gz, .bz2, .xz, .zst, .br, .lz4:
-            try await StandaloneCompressorHandler.decompress(archiveURL: url, format: format, to: options.destinationURL)
+            try await StandaloneCompressorHandler.decompress(archiveURL: url, format: format, to: normalizedOptions.destinationURL)
         }
     }
 

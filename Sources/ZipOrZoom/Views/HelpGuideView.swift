@@ -122,12 +122,12 @@ struct HelpGuideView: View {
             highlightCard(
                 label: "START HERE",
                 labelColor: .green,
-                text: "Open or drag an archive onto the window, or press \u{2318}N to create one. Use the toolbar for quick access to all actions."
+                text: "Open an archive, create a new one, or use the smart dashboard drop zone to compress files and folders or extract archives immediately."
             )
             highlightCard(
                 label: "GOOD TO KNOW",
                 labelColor: .orange,
-                text: "Most features work from the menu bar too. Use Tools for power features and Commands for archive operations."
+                text: "Most features also live in the menu bar. Use Home to return to the dashboard, Commands for archive actions, Tools for power features, and Preferences for extraction, visibility, updates, and format tools."
             )
         }
     }
@@ -220,77 +220,93 @@ private struct GuideItem: Identifiable {
 
 extension HelpGuideView {
     fileprivate static let allSections: [GuideSection] = [
-        GuideSection(icon: "archivebox", title: "Opening & Creating", items: [
-            GuideItem("Open archive", "Open a ZIP, TAR, GZ, BZ2, XZ, RAR, 7Z, or other supported archive from the file picker.", shortcut: "\u{2318}O"),
-            GuideItem("Create archive", "Create a new archive with format selection, compression level, deduplication detection, and size estimation.", shortcut: "\u{2318}N"),
-            GuideItem("Drag & drop", "Drop any archive file onto the main window to open it instantly.", shortcut: nil),
-            GuideItem("Close archive", "Close the currently open archive and return to the empty state.", shortcut: "\u{2318}W"),
-            GuideItem("Recent archives", "Quickly reopen one of your last 10 archives from File > Recent Archives.", shortcut: nil),
+        GuideSection(icon: "house", title: "Dashboard & Getting Started", items: [
+            GuideItem("Open archive", "Open a ZIP, TAR, GZ, BZ2, XZ, ZSTD, Brotli, LZ4, RAR, 7Z, or other supported archive from the file picker.", shortcut: "\u{2318}O"),
+            GuideItem("Create new archive", "Open the Create Archive sheet to build a new archive from files or folders.", shortcut: "\u{2318}N"),
+            GuideItem("Smart drop zone", "Drop regular files or folders onto the dashboard to compress them immediately. Drop existing archives onto the dashboard to extract them immediately.", shortcut: nil),
+            GuideItem("Home button", "Use the toolbar Home button to close the current archive and return to the dashboard.", shortcut: nil),
+            GuideItem("Recent archives", "Reopen one of your recently opened archives from the dashboard or the File menu.", shortcut: nil),
+            GuideItem("Close archive", "Close the current archive and return to the dashboard view.", shortcut: "\u{2318}W"),
         ]),
 
-        GuideSection(icon: "arrow.down.to.line", title: "Extracting & Viewing", items: [
-            GuideItem("Extract files", "Extract all or selected files to a folder. Supports overwrite control, permission preservation, and auto-open.", shortcut: "\u{2318}E"),
-            GuideItem("Quick Look", "Press Space to preview the selected file without fully extracting it.", shortcut: "Space"),
-            GuideItem("Drag out to Finder", "Drag files from the archive list to extract them directly to a Finder location.", shortcut: nil),
-            GuideItem("View file", "Preview an individual file by extracting it to a temp folder and opening in the default app.", shortcut: nil),
-            GuideItem("Password-protected", "Automatically prompted for a password when opening encrypted ZIP or RAR archives.", shortcut: nil),
+        GuideSection(icon: "plus.square.on.square", title: "Creating & Updating Archives", items: [
+            GuideItem("Format and level", "Choose the output format and compression level for new archives. Formats appear dynamically when their required tools are available.", shortcut: nil),
+            GuideItem("Passwords and encryption", "Create encrypted ZIP, RAR, and 7Z archives with password confirmation.", shortcut: nil),
+            GuideItem("Split volumes", "Split a large archive into multiple size-based parts using KB, MB, or GB units.", shortcut: nil),
+            GuideItem("Self-extracting archives", "Create ZIP-based self-extracting shell archives for macOS and Linux.", shortcut: nil),
+            GuideItem("Update modes", "Add, Update, Freshen, or Synchronize an existing archive instead of always creating from scratch.", shortcut: nil),
+            GuideItem("Solid archives", "Enable solid archive mode for RAR and 7Z to improve compression on related files.", shortcut: nil),
+            GuideItem("Recovery record", "Add a recovery record to RAR archives to improve resilience against corruption.", shortcut: nil),
+            GuideItem("Lock archive", "Lock a RAR archive after creation to make it permanently read-only.", shortcut: nil),
+            GuideItem("Archive comment", "Write an archive comment for ZIP and RAR archives at creation time.", shortcut: nil),
+            GuideItem("7-Zip tuning", "Adjust 7Z compression method, dictionary size, word size, and thread count when you need finer control.", shortcut: nil),
+            GuideItem("Estimate size", "Estimate compressed size before creating an archive.", shortcut: nil),
+            GuideItem("Duplicate detection", "Detect duplicate source files before you create the archive so you can avoid packing the same data twice.", shortcut: nil),
+            GuideItem("Presets", "Open Smart Presets from the Create Archive sheet to quickly reuse saved settings.", shortcut: nil),
+        ]),
+
+        GuideSection(icon: "arrow.down.to.line", title: "Extracting, Viewing & Opening Files", items: [
+            GuideItem("Extract all or selected", "Extract the entire archive or only the items you selected in the file list.", shortcut: "\u{2318}E"),
+            GuideItem("Overwrite and permissions", "Extraction respects overwrite settings and permission preservation choices.", shortcut: nil),
+            GuideItem("Open after extraction", "Open the destination folder automatically when extraction finishes if that preference is enabled.", shortcut: nil),
+            GuideItem("Delete after extraction", "Optionally delete the original archive after a successful extraction from Preferences.", shortcut: nil),
+            GuideItem("View file", "Extract a selected file to a temporary location and open it in its default app.", shortcut: nil),
+            GuideItem("Quick Look", "Press Space to preview the selected file without extracting the whole archive manually.", shortcut: "Space"),
+            GuideItem("Drag out to Finder", "Drag files from the archive list into Finder to extract them directly on drop.", shortcut: nil),
+            GuideItem("Password prompt", "If an archive is encrypted, ZipOrZoom prompts for the password when you open or extract it.", shortcut: nil),
         ]),
 
         GuideSection(icon: "magnifyingglass", title: "Browsing & Navigation", items: [
-            GuideItem("File list", "Browse archive contents in a sortable table with name, size, compressed size, ratio, date, method, and CRC columns.", shortcut: nil),
-            GuideItem("Flat view", "Toggle between folder hierarchy and a flat list of all files. Useful for searching large nested archives.", shortcut: "\u{21E7}\u{2318}L"),
-            GuideItem("Find files", "Search for files within the archive by name. Real-time filtering as you type.", shortcut: "\u{2318}F"),
-            GuideItem("Breadcrumb bar", "Navigate folders inside the archive. Click any path segment to jump, or use Back/Forward/Up buttons.", shortcut: nil),
-            GuideItem("Archive info", "See format, file/folder counts, sizes, compression ratio, and encryption status in a popover.", shortcut: "\u{21E7}\u{2318}I"),
-            GuideItem("Selection size total", "The status bar shows combined uncompressed and compressed size of selected files.", shortcut: nil),
+            GuideItem("File list", "Browse archive contents in a sortable list with file metadata including size, compressed size, dates, methods, and CRC when available.", shortcut: nil),
+            GuideItem("Search", "Filter the visible archive contents in real time by file name.", shortcut: "\u{2318}F"),
+            GuideItem("Flat view", "Switch between folder hierarchy and a flat file-only view for large nested archives.", shortcut: "\u{21E7}\u{2318}L"),
+            GuideItem("Breadcrumbs", "Navigate inside the archive by clicking any breadcrumb segment.", shortcut: nil),
+            GuideItem("Back, Forward, and Up", "Use the navigation buttons above the file list to move around the archive.", shortcut: nil),
+            GuideItem("Archive info popover", "Inspect format, counts, sizes, ratio, and encryption status from the Info button.", shortcut: "\u{21E7}\u{2318}I"),
+            GuideItem("Status bar totals", "The status bar shows totals and selection sizes so you can gauge what you are working with.", shortcut: nil),
         ]),
 
-        GuideSection(icon: "hammer", title: "Archive Tools", items: [
-            GuideItem("Test integrity", "Verify an archive isn't corrupted. Shows success/failure with detailed output.", shortcut: "\u{21E7}\u{2318}T"),
-            GuideItem("Repair archive", "Attempt to fix a corrupted ZIP archive. Creates a repaired copy with \"_repaired.zip\" suffix.", shortcut: nil),
-            GuideItem("Hash / checksum", "Calculate MD5, SHA1, SHA256, or SHA512 hashes for files. Copy results to clipboard.", shortcut: "\u{21E7}\u{2318}H"),
-            GuideItem("Compare archives", "Diff two archives side-by-side to see added, removed, and changed files with colour-coded badges.", shortcut: "\u{2325}\u{2318}D"),
-            GuideItem("Archive timeline", "View version history for archives with the same name pattern. Compare adjacent versions.", shortcut: nil),
-            GuideItem("Benchmark", "Test compression speed and ratio across ZIP, TAR.GZ, TAR.BZ2, and TAR.XZ on your hardware.", shortcut: nil),
+        GuideSection(icon: "hammer", title: "Testing, Comparison & Repair", items: [
+            GuideItem("Test integrity", "Verify whether the current archive is healthy and inspect the test output.", shortcut: "\u{21E7}\u{2318}T"),
+            GuideItem("Repair ZIP archives", "Attempt to repair a damaged ZIP archive and create a repaired copy with a new filename.", shortcut: nil),
+            GuideItem("Hash and checksum", "Generate hashes for files using MD5, SHA1, SHA256, SHA512, and other supported digest actions.", shortcut: "\u{21E7}\u{2318}H"),
+            GuideItem("Compare archives", "Diff two archives to see added, removed, and changed files.", shortcut: "\u{2325}\u{2318}D"),
+            GuideItem("Archive timeline", "Inspect archive history and compare versions with the same name pattern.", shortcut: nil),
+            GuideItem("Benchmark", "Benchmark supported archive formats on your own hardware.", shortcut: nil),
         ]),
 
-        GuideSection(icon: "square.and.arrow.up", title: "Advanced Operations", items: [
-            GuideItem("Add files", "Add additional files to an existing ZIP archive.", shortcut: "\u{21E7}\u{2318}A"),
-            GuideItem("Delete files", "Remove files or folders from a ZIP archive. Supports batch deletion with confirmation.", shortcut: "\u{232B}"),
-            GuideItem("Split archive", "Divide a large archive into smaller volumes with configurable size (KB, MB, GB).", shortcut: nil),
-            GuideItem("Convert format", "Convert an archive to a different format via Commands > Convert Archive Format or the Rezip toolbar button.", shortcut: "\u{21E7}\u{2318}K"),
-            GuideItem("Create SFX", "Generate a self-extracting shell script archive that works on macOS and Linux.", shortcut: nil),
-            GuideItem("Archive comment", "View or edit the embedded comment in ZIP and RAR archives.", shortcut: nil),
-            GuideItem("Lock archive", "Make a RAR archive permanently read-only. This cannot be undone.", shortcut: nil),
-            GuideItem("Reveal in Finder", "Show the archive file in Finder.", shortcut: "\u{21E7}\u{2318}R"),
-            GuideItem("Open in Terminal", "Open Terminal.app in the archive's parent folder for command-line work.", shortcut: nil),
+        GuideSection(icon: "square.and.arrow.up", title: "Archive Maintenance & Utilities", items: [
+            GuideItem("Add files to an archive", "Add more files to the current archive through the Commands menu and Create Archive sheet.", shortcut: "\u{21E7}\u{2318}A"),
+            GuideItem("Delete from ZIP", "Delete selected files or folders from ZIP archives with confirmation.", shortcut: "\u{232B}"),
+            GuideItem("Split existing archives", "Split an archive into part files after it has already been created.", shortcut: nil),
+            GuideItem("Recompress and convert", "Convert an archive to another format with the Rezip / Convert Archive Format tools.", shortcut: "\u{21E7}\u{2318}K"),
+            GuideItem("Archive comment", "Read or edit comments stored inside ZIP and RAR archives.", shortcut: nil),
+            GuideItem("Lock current archive", "Lock a RAR archive after creation so it cannot be modified again.", shortcut: nil),
+            GuideItem("Reveal in Finder", "Show the current archive in Finder.", shortcut: "\u{21E7}\u{2318}R"),
+            GuideItem("Open in Terminal", "Open Terminal.app in the current archive folder.", shortcut: nil),
         ]),
 
-        GuideSection(icon: "gearshape.2", title: "Automation", items: [
-            GuideItem("Batch operations", "Process multiple archives at once — extract or compress a queue of files with status tracking.", shortcut: "\u{21E7}\u{2318}B"),
-            GuideItem("Watch folders", "Automatically create timestamped archives when a watched folder's contents change.", shortcut: nil),
-            GuideItem("Smart presets", "Save and apply compression presets (format, level, solid archive, recovery record).", shortcut: "\u{21E7}\u{2318}P"),
-            GuideItem("Health dashboard", "Monitor archives with scheduled integrity checks and system notifications on failure.", shortcut: nil),
+        GuideSection(icon: "gearshape.2", title: "Automation, Presets & Monitoring", items: [
+            GuideItem("Batch operations", "Run bulk extract and other multi-archive workflows from one place.", shortcut: "\u{21E7}\u{2318}B"),
+            GuideItem("Watch folders", "Monitor folders and create archives automatically when their contents change.", shortcut: nil),
+            GuideItem("Smart presets", "Save and reuse compression presets for repeatable archive jobs.", shortcut: "\u{21E7}\u{2318}P"),
+            GuideItem("Health dashboard", "Track archive health and run integrity checks from a dedicated dashboard.", shortcut: nil),
         ]),
 
-        GuideSection(icon: "mic", title: "Siri Shortcuts", items: [
-            GuideItem("Compress files", "\"Compress files with ZipOrZoom\" — create archives from Siri, Shortcuts app, or Automator.", shortcut: nil),
-            GuideItem("Extract archive", "\"Extract archive with ZipOrZoom\" — extract with optional password via voice or automation.", shortcut: nil),
-            GuideItem("List contents", "\"List archive contents with ZipOrZoom\" — get file names and sizes without opening the app.", shortcut: nil),
-            GuideItem("Get archive info", "\"Get archive info with ZipOrZoom\" — format, counts, sizes, and compression ratio.", shortcut: nil),
-            GuideItem("Test archive", "\"Check archive integrity with ZipOrZoom\" — verify archives hands-free.", shortcut: nil),
-            GuideItem("Batch compress", "\"Batch compress with ZipOrZoom\" — compress multiple files via Shortcuts.", shortcut: nil),
+        GuideSection(icon: "puzzlepiece.extension", title: "Formats, Plugins & Integrations", items: [
+            GuideItem("Built-in formats", "ZIP, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ work out of the box with system tools.", shortcut: nil),
+            GuideItem("Tool-backed formats", "Install support for RAR, 7Z, ZSTD, Brotli, and LZ4 from Preferences > Tools when their CLIs are not already present.", shortcut: nil),
+            GuideItem("Finder extension", "Use the Finder context menu to compress, extract, or test supported archives without opening the main window first.", shortcut: nil),
+            GuideItem("Quick Look extension", "Preview archive contents directly in Finder with the bundled Quick Look extension.", shortcut: nil),
+            GuideItem("Siri Shortcuts", "Use the Shortcuts app or Siri to compress files, extract archives, list contents, get archive info, or test integrity.", shortcut: nil),
+            GuideItem("Preferences", "Configure default format, compression level, hidden-file visibility, extraction behaviour, update settings, and format tools.", shortcut: "\u{2318},"),
         ]),
 
-        GuideSection(icon: "puzzlepiece.extension", title: "Formats & Plugins", items: [
-            GuideItem("Built-in formats", "ZIP, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ work out of the box with macOS system tools.", shortcut: nil),
-            GuideItem("Plugin formats", "RAR and 7Z support can be installed via Homebrew from Preferences > Tools.", shortcut: nil),
-            GuideItem("Preferences", "Set default format, compression level, extraction behaviour, and manage plugins.", shortcut: "\u{2318},"),
-        ]),
-
-        GuideSection(icon: "keyboard", title: "Quick Reference", items: [
-            GuideItem("Keyboard shortcuts", "Press \u{2318}/ to see all keyboard shortcuts in a floating overlay.", shortcut: "\u{2318}/"),
-            GuideItem("Help guide", "This guide! Access it anytime from Help > ZipOrZoom Help.", shortcut: "\u{2318}?"),
+        GuideSection(icon: "keyboard", title: "Help, Updates & Reference", items: [
+            GuideItem("Keyboard shortcuts", "Open the keyboard shortcut reference at any time.", shortcut: "\u{2318}/"),
+            GuideItem("Help guide", "Open this full in-app guide from the Help menu whenever you need a refresher.", shortcut: "\u{2318}?"),
+            GuideItem("About panel", "Review app identity and version information from the About panel.", shortcut: nil),
+            GuideItem("Update checks", "Check for app updates from the Help menu.", shortcut: nil),
         ]),
     ]
 }

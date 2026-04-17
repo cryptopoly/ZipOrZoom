@@ -24,9 +24,8 @@ export const UpdateService = {
    * Returns the manifest if a newer version is available, null otherwise.
    */
   async checkForUpdate(serverURL: string): Promise<UpdateManifest | null> {
-    const manifestURL = serverURL.endsWith('/')
-      ? `${serverURL}update/latest.json`
-      : `${serverURL}/update/latest.json`;
+    const baseURL = normalizeSecureUpdateURL(serverURL, 'update server');
+    const manifestURL = new URL('update/latest.json', ensureTrailingSlash(baseURL)).toString();
 
     const data = await fetchJSON(manifestURL);
     const manifest = data as UpdateManifest;
@@ -47,13 +46,14 @@ export const UpdateService = {
     manifest: UpdateManifest,
     onProgress: (fraction: number) => void
   ): Promise<string> {
+    const downloadURL = normalizeSecureUpdateURL(manifest.downloadURL, 'update download');
     const tempDir = path.join(os.tmpdir(), `ziporzoom-update-${Date.now()}`);
     fs.mkdirSync(tempDir, { recursive: true });
 
-    const fileName = downloadFileName(manifest.downloadURL);
+    const fileName = downloadFileName(downloadURL);
     const downloadPath = path.join(tempDir, fileName);
 
-    await downloadWithProgress(manifest.downloadURL, downloadPath, onProgress);
+    await downloadWithProgress(downloadURL, downloadPath, onProgress);
 
     // Verify SHA-256 checksum
     const fileBuffer = fs.readFileSync(downloadPath);
@@ -137,6 +137,33 @@ function downloadFileName(downloadURL: string): string {
   } catch {
     return 'ZipOrZoom-update.zip';
   }
+}
+
+function ensureTrailingSlash(url: string): string {
+  return url.endsWith('/') ? url : `${url}/`;
+}
+
+function normalizeSecureUpdateURL(rawURL: string, label: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawURL);
+  } catch {
+    throw new Error(`Invalid ${label} URL.`);
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+
+  if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLocalhost)) {
+    return parsed.toString();
+  }
+
+  if (parsed.protocol === 'http:') {
+    parsed.protocol = 'https:';
+    return parsed.toString();
+  }
+
+  throw new Error(`${label} must use HTTP or HTTPS.`);
 }
 
 async function extractMacAppBundle(zipPath: string, tempDir: string): Promise<string> {

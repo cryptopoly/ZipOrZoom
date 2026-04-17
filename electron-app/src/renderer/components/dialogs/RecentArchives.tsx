@@ -221,12 +221,18 @@ function basename(filePath: string): string {
 }
 
 function dirname(filePath: string): string {
-  const parts = filePath.split(/[\\/]/).filter(Boolean);
-  if (parts.length <= 1) return filePath;
-  const root = filePath.startsWith('/') ? '/' : '';
-  const prefix = /^[A-Za-z]:\\/.test(filePath) ? `${parts[0]}\\` : root;
-  const dirParts = prefix ? parts.slice(1, -1) : parts.slice(0, -1);
-  return `${prefix}${dirParts.join(prefix === '/' ? '/' : filePath.includes('\\') ? '\\' : '/')}` || filePath;
+  const isWindowsPath = /^[A-Za-z]:[\\/]/.test(filePath);
+  const separator = isWindowsPath || filePath.includes('\\') ? '\\' : '/';
+  const normalized = separator === '\\'
+    ? filePath.replace(/\//g, '\\')
+    : filePath.replace(/\\/g, '/');
+  const trimmed = normalized.replace(separator === '\\' ? /\\+$/ : /\/+$/, '');
+  const lastSeparator = trimmed.lastIndexOf(separator);
+
+  if (lastSeparator < 0) return filePath;
+  if (separator === '/' && lastSeparator === 0) return '/';
+  if (isWindowsPath && lastSeparator <= 2) return trimmed.slice(0, lastSeparator + 1);
+  return trimmed.slice(0, lastSeparator);
 }
 
 function formatSize(bytes: number): string {

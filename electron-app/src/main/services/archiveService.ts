@@ -5,6 +5,7 @@ import { TarHandler } from './tarHandler';
 import { SevenZipHandler } from './sevenZipHandler';
 import { RarHandler } from './rarHandler';
 import { formatProcessFailure } from './processError';
+import { assertSafeArchiveItems, normalizeSelectedArchiveEntryPaths } from './archivePathSafety';
 
 /**
  * Central archive dispatcher — detects format and delegates to the correct handler.
@@ -20,9 +21,12 @@ export const ArchiveService = {
     const format = detectFormat(archivePath);
     if (!format) throw new Error('Unsupported archive format');
 
+    let items: ArchiveItem[];
+
     switch (format) {
       case 'zip':
-        return ZipHandler.listContents(archivePath, password);
+        items = await ZipHandler.listContents(archivePath, password);
+        break;
 
       case 'tar':
       case 'tarGz':
@@ -31,13 +35,16 @@ export const ArchiveService = {
       case 'tarZst':
       case 'tarBr':
       case 'tarLz4':
-        return TarHandler.listContents(archivePath, format);
+        items = await TarHandler.listContents(archivePath, format);
+        break;
 
       case 'rar':
-        return RarHandler.listContents(archivePath, password);
+        items = await RarHandler.listContents(archivePath, password);
+        break;
 
       case 'sevenZip':
-        return SevenZipHandler.listContents(archivePath, password);
+        items = await SevenZipHandler.listContents(archivePath, password);
+        break;
 
       case 'gz':
       case 'bz2':
@@ -45,11 +52,14 @@ export const ArchiveService = {
       case 'zst':
       case 'br':
       case 'lz4':
-        return standaloneCompressorList(archivePath, format);
+        items = standaloneCompressorList(archivePath, format);
+        break;
 
       default:
         throw new Error('Unsupported archive format');
     }
+
+    return assertSafeArchiveItems(items, archivePath);
   },
 
   // ──────────────────────────────────────────────────────────
@@ -59,10 +69,18 @@ export const ArchiveService = {
   async extract(archivePath: string, options: ExtractOptions): Promise<void> {
     const format = detectFormat(archivePath);
     if (!format) throw new Error('Unsupported archive format');
+    const selectedPaths = normalizeSelectedArchiveEntryPaths(options.selectedPaths);
+
+    await ArchiveService.listContents(archivePath, options.password);
+
+    const normalizedOptions: ExtractOptions = {
+      ...options,
+      selectedPaths,
+    };
 
     switch (format) {
       case 'zip':
-        return ZipHandler.extract(archivePath, options);
+        return ZipHandler.extract(archivePath, normalizedOptions);
 
       case 'tar':
       case 'tarGz':
@@ -71,13 +89,13 @@ export const ArchiveService = {
       case 'tarZst':
       case 'tarBr':
       case 'tarLz4':
-        return TarHandler.extract(archivePath, format, options);
+        return TarHandler.extract(archivePath, format, normalizedOptions);
 
       case 'rar':
-        return RarHandler.extract(archivePath, options);
+        return RarHandler.extract(archivePath, normalizedOptions);
 
       case 'sevenZip':
-        return SevenZipHandler.extract(archivePath, options);
+        return SevenZipHandler.extract(archivePath, normalizedOptions);
 
       case 'gz':
       case 'bz2':
@@ -86,7 +104,7 @@ export const ArchiveService = {
       case 'br':
       case 'lz4':
         // Standalone compressors: decompress the single file
-        return standaloneCompressorExtract(archivePath, format, options);
+        return standaloneCompressorExtract(archivePath, format, normalizedOptions);
 
       default:
         throw new Error('Unsupported archive format');

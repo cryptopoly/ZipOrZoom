@@ -7,8 +7,9 @@ struct DashboardView: View {
     @ObservedObject private var healthService = HealthDashboardService.shared
     @ObservedObject private var watchService = WatchFolderService.shared
 
-    @State private var isCompressing = false
-    @State private var compressStatus: String?
+    @State private var isProcessing = false
+    @State private var quickActionStatus: String?
+    @State private var processingLabel = "Working"
 
     var body: some View {
         ScrollView {
@@ -80,27 +81,27 @@ struct DashboardView: View {
                     .foregroundColor(.secondary.opacity(0.3))
                     .frame(height: 80)
 
-                if isCompressing {
+                if isProcessing {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Compressing\u{2026}").foregroundColor(.secondary)
+                        Text("\(processingLabel)\u{2026}").foregroundColor(.secondary)
                     }
                 } else {
                     VStack(spacing: 4) {
                         Image(systemName: "arrow.down.doc")
                             .font(.system(size: 24))
                             .foregroundColor(.secondary.opacity(0.5))
-                        Text("Drop files here to compress instantly")
+                        Text("Drop files to compress or archives to extract")
                             .font(.callout).foregroundColor(.secondary)
                     }
                 }
             }
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-                handleQuickCompress(providers: providers)
+                handleQuickDrop(providers: providers)
                 return true
             }
 
-            if let status = compressStatus {
+            if let status = quickActionStatus {
                 Text(status)
                     .font(.caption)
                     .foregroundColor(status.contains("Error") ? .red : .green)
@@ -237,7 +238,7 @@ struct DashboardView: View {
         }
     }
 
-    private func handleQuickCompress(providers: [NSItemProvider]) {
+    private func handleQuickDrop(providers: [NSItemProvider]) {
         var urls: [URL] = []
         let group = DispatchGroup()
 
@@ -254,28 +255,106 @@ struct DashboardView: View {
         group.notify(queue: .main) {
             guard !urls.isEmpty else { return }
             Task { @MainActor in
-                isCompressing = true
-                compressStatus = nil
-                let format = ArchiveFormat(rawValue: prefs.defaultFormat) ?? .zip
-                let firstName = urls.count == 1 ? urls[0].deletingPathExtension().lastPathComponent : "Archive"
-                let ext = format.fileExtensions.first ?? "zip"
-                let outputURL = urls[0].deletingLastPathComponent()
-                    .appendingPathComponent("\(firstName).\(ext)")
-                let options = CreateArchiveOptions(
-                    format: format,
-                    compressionLevel: prefs.defaultCompressionLevel
-                )
-                do {
-                    try await ArchiveService.createArchive(at: outputURL, from: urls, options: options)
-                    compressStatus = "Created \(outputURL.lastPathComponent)"
-                    RecentArchivesManager.recordOpen(outputURL)
-                    vm.recentArchives = RecentArchivesManager.recentURLs
-                } catch {
-                    compressStatus = "Error: \(error.localizedDescription)"
-                }
-                isCompressing = false
+                await performQuickAction(for: urls)
             }
         }
+    }
+
+    private func performQuickAction(for urls: [URL]) async {
+        isProcessing = true
+        quickActionStatus = nil
+
+        defer { isProcessing = false }
+
+        if urls.allSatisfy(isArchiveURL) {
+            processingLabel = "Extracting"
+            await extractDroppedArchives(urls)
+        } else {
+            processingLabel = "Compressing"
+            await compressDroppedItems(urls)
+        }
+    }
+
+    private func compressDroppedItems(_ urls: [URL]) async {
+        let format = ArchiveFormat(rawValue: prefs.defaultFormat) ?? .zip
+        let firstName = urls.count == 1 ? urls[0].deletingPathExtension().lastPathComponent : "Archive"
+        let ext = format.fileExtensions.first ?? "zip"
+        let outputURL = urls[0].deletingLastPathComponent()
+            .appendingPathComponent("\(firstName).\(ext)")
+        let options = CreateArchiveOptions(
+            format: format,
+            compressionLevel: prefs.defaultCompressionLevel
+        )
+
+        do {
+            try await ArchiveService.createArchive(at: outputURL, from: urls, options: options)
+            quickActionStatus = "Created \(outputURL.lastPathComponent)"
+            RecentArchivesManager.recordOpen(outputURL)
+            vm.recentArchives = RecentArchivesManager.recentURLs
+        } catch {
+            quickActionStatus = "Error: \(error.localizedDescription)"
+        }
+    }
+
+    private func extractDroppedArchives(_ urls: [URL]) async {
+        do {
+            for archiveURL in urls {
+                let destinationURL = nextExtractionDestination(for: archiveURL)
+                let options = ExtractOptions(
+                    destinationURL: destinationURL,
+                    overwriteExisting: false,
+                    preservePermissions: prefs.preservePermissions
+                )
+                try await ArchiveService.extract(url: archiveURL, options: options)
+
+                if prefs.openAfterExtraction {
+                    NSWorkspace.shared.open(destinationURL)
+                }
+                if prefs.deleteArchiveAfterExtraction {
+                    try? FileManager.default.removeItem(at: archiveURL)
+                }
+            }
+
+            quickActionStatus = urls.count == 1
+                ? "Extracted \(urls[0].lastPathComponent)"
+                : "Extracted \(urls.count) archives"
+        } catch {
+            quickActionStatus = "Error: \(error.localizedDescription)"
+        }
+    }
+
+    private func isArchiveURL(_ url: URL) -> Bool {
+        ArchiveFormat.detect(from: url) != nil
+    }
+
+    private func nextExtractionDestination(for archiveURL: URL) -> URL {
+        let parentURL = archiveURL.deletingLastPathComponent()
+        let baseName = archiveBaseName(for: archiveURL)
+        var candidateURL = parentURL.appendingPathComponent(baseName, isDirectory: true)
+        var suffix = 2
+
+        while FileManager.default.fileExists(atPath: candidateURL.path) {
+            candidateURL = parentURL.appendingPathComponent("\(baseName) \(suffix)", isDirectory: true)
+            suffix += 1
+        }
+
+        return candidateURL
+    }
+
+    private func archiveBaseName(for archiveURL: URL) -> String {
+        let name = archiveURL.lastPathComponent
+        let lowercasedName = name.lowercased()
+        let knownExtensions = [
+            ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.br", ".tar.lz4",
+            ".tgz", ".tbz2", ".tbz", ".txz", ".tzst",
+            ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst", ".br", ".lz4",
+        ]
+
+        if let matchedExtension = knownExtensions.first(where: { lowercasedName.hasSuffix($0) }) {
+            return String(name.dropLast(matchedExtension.count))
+        }
+
+        return archiveURL.deletingPathExtension().lastPathComponent
     }
 }
 
