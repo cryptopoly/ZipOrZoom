@@ -20,6 +20,7 @@ const defaultPrefs: PreferencesType = {
 export const Preferences: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
   const loadPreferencesSnapshot = useArchive((s) => s.loadPreferencesSnapshot);
+  const applyTheme = useArchive((s) => s.setTheme);
 
   const [prefs, setPrefs] = useState<PreferencesType>(defaultPrefs);
   const [isLoading, setIsLoading] = useState(true);
@@ -50,6 +51,11 @@ export const Preferences: React.FC = () => {
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   }, [loadPreferencesSnapshot, prefs]);
+
+  const handleThemeChange = useCallback((theme: 'dark' | 'light') => {
+    setPrefs((prev) => ({ ...prev, theme }));
+    void applyTheme(theme);
+  }, [applyTheme]);
 
   const handleInstallTool = useCallback(async (toolName: string) => {
     setInstallingTool(toolName);
@@ -82,6 +88,32 @@ export const Preferences: React.FC = () => {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Appearance */}
+              <fieldset style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 12 }}>
+                <legend style={{ fontSize: 12, fontWeight: 600, padding: '0 4px' }}>Appearance</legend>
+                <div className="form-group">
+                  <label className="form-label">Theme</label>
+                  <div className="theme-choice-row">
+                    <button
+                      type="button"
+                      className={`theme-choice${prefs.theme === 'light' ? ' is-active' : ''}`}
+                      onClick={() => handleThemeChange('light')}
+                    >
+                      <span className="theme-choice-swatch theme-choice-swatch-light" aria-hidden="true" />
+                      <span>Light</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`theme-choice${prefs.theme === 'dark' ? ' is-active' : ''}`}
+                      onClick={() => handleThemeChange('dark')}
+                    >
+                      <span className="theme-choice-swatch theme-choice-swatch-dark" aria-hidden="true" />
+                      <span>Dark</span>
+                    </button>
+                  </div>
+                </div>
+              </fieldset>
+
               {/* Compression Defaults */}
               <fieldset style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 12 }}>
                 <legend style={{ fontSize: 12, fontWeight: 600, padding: '0 4px' }}>Compression Defaults</legend>

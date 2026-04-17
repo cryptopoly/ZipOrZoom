@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive } from '../hooks/useArchive';
 import type { Preferences, WatchActivity, WatchRule } from '../types';
 import appIcon from '../assets/ziporzoom-mark.svg';
+import { ThemeToggle } from './ThemeToggle';
 
 const defaultPrefs: Preferences = {
   defaultFormat: 'zip',
@@ -103,6 +104,9 @@ export const Dashboard: React.FC = () => {
           <div>
             <h1>ZipOrZoom</h1>
             <p>Archive manager for {platform}</p>
+          </div>
+          <div className="dashboard-header-actions">
+            <ThemeToggle />
           </div>
         </section>
 

@@ -34,6 +34,7 @@ interface ArchiveState {
   password: string | null;
   isFlatView: boolean;
   showHiddenFiles: boolean;
+  theme: 'dark' | 'light';
 
   // Sorting
   sortField: SortField;
@@ -98,7 +99,8 @@ interface ArchiveState {
   openCreateDialogWithDraft: (draft?: CreateDialogDraft) => void;
   consumeCreateDialogDraft: () => CreateDialogDraft | null;
   dismissPasswordPrompt: () => void;
-  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean }) => void;
+  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => void;
+  setTheme: (theme: 'dark' | 'light') => Promise<void>;
   setDialog: (name: string, open: boolean) => void;
   setStatusMessage: (msg: string) => void;
   refreshArchive: () => Promise<void>;
@@ -189,6 +191,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   password: null,
   isFlatView: false,
   showHiddenFiles: true,
+  theme: 'dark',
   sortField: 'name',
   sortDirection: 'asc',
 
@@ -526,11 +529,21 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     });
   },
 
-  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean }) => {
+  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => {
     const nextShowHiddenFiles = prefs.showHiddenFiles ?? true;
+    const nextTheme: 'dark' | 'light' = prefs.theme === 'light' ? 'light' : 'dark';
     const { items, currentPath, searchQuery, isFlatView, sortField, sortDirection } = get();
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', nextTheme);
+    }
+    try {
+      localStorage.setItem('ziporzoom-theme', nextTheme);
+    } catch {
+      // localStorage unavailable — ignore
+    }
     set({
       showHiddenFiles: nextShowHiddenFiles,
+      theme: nextTheme,
       displayedItems: getDisplayedItems(
         items,
         currentPath,
@@ -541,6 +554,24 @@ export const useArchive = create<ArchiveState>((set, get) => ({
         sortDirection
       ),
     });
+  },
+
+  setTheme: async (theme: 'dark' | 'light') => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+    try {
+      localStorage.setItem('ziporzoom-theme', theme);
+    } catch {
+      // localStorage unavailable — ignore
+    }
+    set({ theme });
+    try {
+      const current = await window.api.getPreferences();
+      await window.api.savePreferences({ ...current, theme });
+    } catch {
+      // Persistence failure is non-fatal; attribute is already applied.
+    }
   },
 
   setDialog: (name: string, open: boolean) => {
