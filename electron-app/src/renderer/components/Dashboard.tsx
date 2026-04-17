@@ -115,10 +115,13 @@ export const Dashboard: React.FC = () => {
   const onDrop = async (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     const filePaths = Array.from(event.dataTransfer.files)
-      .map((file) => file.path)
+      .map((file) => window.api.getPathForFile(file))
       .filter(Boolean);
 
-    if (filePaths.length === 0) return;
+    if (filePaths.length === 0) {
+      setQuickActionStatus('Error: Could not read the dropped file path.');
+      return;
+    }
 
     if (filePaths.every(isArchivePath)) {
       await handleQuickExtract(filePaths);

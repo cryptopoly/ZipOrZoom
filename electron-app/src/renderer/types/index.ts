@@ -235,6 +235,7 @@ declare global {
       openInTerminal: (path: string) => Promise<void>;
       deletePath: (path: string) => Promise<void>;
       pathExists: (path: string) => Promise<boolean>;
+      getPathForFile: (file: File) => string;
       getAppVersion: () => Promise<string>;
       getPlatform: () => Promise<string>;
       setAsDefaultArchiveHandler: () => Promise<DefaultArchiveHandlerResult>;

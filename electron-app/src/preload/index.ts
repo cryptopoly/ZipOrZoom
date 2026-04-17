@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 // ---------------------------------------------------------------------------
 // Flat API matching the Window.api type declaration in renderer/types/index.ts
@@ -263,6 +263,10 @@ const api = {
 
   pathExists(path: string) {
     return ipcRenderer.invoke('filesystem:pathExists', path);
+  },
+
+  getPathForFile(file: File) {
+    return webUtils.getPathForFile(file);
   },
 
   // ── App Info ────────────────────────────────────────────────────────
