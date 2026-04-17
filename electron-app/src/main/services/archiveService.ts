@@ -1,0 +1,309 @@
+import { detectFormat } from './types';
+import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
+import { ZipHandler } from './zipHandler';
+import { TarHandler } from './tarHandler';
+import { SevenZipHandler } from './sevenZipHandler';
+import { RarHandler } from './rarHandler';
+
+/**
+ * Central archive dispatcher — detects format and delegates to the correct handler.
+ * Equivalent of Swift ArchiveService enum.
+ */
+export const ArchiveService = {
+
+  // ──────────────────────────────────────────────────────────
+  //  List contents
+  // ──────────────────────────────────────────────────────────
+
+  async listContents(archivePath: string, password?: string): Promise<ArchiveItem[]> {
+    const format = detectFormat(archivePath);
+    if (!format) throw new Error('Unsupported archive format');
+
+    switch (format) {
+      case 'zip':
+        return ZipHandler.listContents(archivePath, password);
+
+      case 'tar':
+      case 'tarGz':
+      case 'tarBz2':
+      case 'tarXz':
+      case 'tarZst':
+      case 'tarBr':
+      case 'tarLz4':
+        return TarHandler.listContents(archivePath, format);
+
+      case 'rar':
+        return RarHandler.listContents(archivePath, password);
+
+      case 'sevenZip':
+        return SevenZipHandler.listContents(archivePath, password);
+
+      case 'gz':
+      case 'bz2':
+      case 'xz':
+      case 'zst':
+      case 'br':
+      case 'lz4':
+        return standaloneCompressorList(archivePath, format);
+
+      default:
+        throw new Error('Unsupported archive format');
+    }
+  },
+
+  // ──────────────────────────────────────────────────────────
+  //  Extract
+  // ──────────────────────────────────────────────────────────
+
+  async extract(archivePath: string, options: ExtractOptions): Promise<void> {
+    const format = detectFormat(archivePath);
+    if (!format) throw new Error('Unsupported archive format');
+
+    switch (format) {
+      case 'zip':
+        return ZipHandler.extract(archivePath, options);
+
+      case 'tar':
+      case 'tarGz':
+      case 'tarBz2':
+      case 'tarXz':
+      case 'tarZst':
+      case 'tarBr':
+      case 'tarLz4':
+        return TarHandler.extract(archivePath, format, options);
+
+      case 'rar':
+        return RarHandler.extract(archivePath, options);
+
+      case 'sevenZip':
+        return SevenZipHandler.extract(archivePath, options);
+
+      case 'gz':
+      case 'bz2':
+      case 'xz':
+      case 'zst':
+      case 'br':
+      case 'lz4':
+        // Standalone compressors: decompress the single file
+        return standaloneCompressorExtract(archivePath, format, options);
+
+      default:
+        throw new Error('Unsupported archive format');
+    }
+  },
+
+  // ──────────────────────────────────────────────────────────
+  //  Create
+  // ──────────────────────────────────────────────────────────
+
+  async create(
+    outputPath: string,
+    sources: string[],
+    options: CreateArchiveOptions
+  ): Promise<void> {
+    const format = options.format;
+
+    switch (format) {
+      case 'zip':
+        return ZipHandler.create(outputPath, sources, options);
+
+      case 'tar':
+      case 'tarGz':
+      case 'tarBz2':
+      case 'tarXz':
+      case 'tarZst':
+      case 'tarBr':
+      case 'tarLz4':
+        return TarHandler.create(outputPath, sources, format, options);
+
+      case 'rar':
+        if (!RarHandler.isRarCreationAvailable) {
+          throw new Error('RAR creation requires the proprietary \'rar\' tool. Install via: brew install rar');
+        }
+        return RarHandler.create(outputPath, sources, options);
+
+      case 'sevenZip':
+        return SevenZipHandler.create(outputPath, sources, options);
+
+      case 'gz':
+      case 'bz2':
+      case 'xz':
+      case 'zst':
+      case 'br':
+      case 'lz4':
+        if (sources.length !== 1) {
+          throw new Error(
+            `Standalone compression only supports a single file. Use TAR.${format} for multiple files.`
+          );
+        }
+        return standaloneCompressorCreate(sources[0], outputPath, format, options.compressionLevel);
+
+      default:
+        throw new Error('Unsupported archive format');
+    }
+  },
+
+  // ──────────────────────────────────────────────────────────
+  //  Test
+  // ──────────────────────────────────────────────────────────
+
+  async test(archivePath: string, password?: string): Promise<{ success: boolean; output: string }> {
+    const format = detectFormat(archivePath);
+    if (!format) throw new Error('Unsupported archive format');
+
+    switch (format) {
+      case 'zip':
+        return ZipHandler.test(archivePath, password);
+
+      case 'tar':
+      case 'tarGz':
+      case 'tarBz2':
+      case 'tarXz':
+      case 'tarZst':
+      case 'tarBr':
+      case 'tarLz4':
+        return TarHandler.test(archivePath, format);
+
+      case 'rar':
+        return RarHandler.test(archivePath, password);
+
+      case 'sevenZip':
+        return SevenZipHandler.test(archivePath, password);
+
+      case 'gz':
+      case 'bz2':
+      case 'xz':
+      case 'zst':
+      case 'br':
+      case 'lz4':
+        return standaloneCompressorTest(archivePath, format);
+
+      default:
+        throw new Error('Unsupported archive format');
+    }
+  },
+
+  /**
+   * Detect format from a file path.
+   */
+  detectFormat,
+};
+
+// ──────────────────────────────────────────────────────────
+//  Standalone compressor helpers (gz, bz2, xz, zst, br, lz4)
+// ──────────────────────────────────────────────────────────
+
+import * as path from 'path';
+import * as fs from 'fs';
+import { run, runRaw, findTool } from './processRunner';
+
+function standaloneToolName(format: ArchiveFormat): string {
+  switch (format) {
+    case 'gz': return 'gzip';
+    case 'bz2': return 'bzip2';
+    case 'xz': return 'xz';
+    case 'zst': return 'zstd';
+    case 'br': return 'brotli';
+    case 'lz4': return 'lz4';
+    default: return format;
+  }
+}
+
+function standaloneCompressorList(archivePath: string, format: ArchiveFormat): ArchiveItem[] {
+  // Standalone compressors contain a single file
+  const baseName = path.basename(archivePath);
+  const ext = '.' + format;
+  const decompressedName = baseName.endsWith(ext)
+    ? baseName.slice(0, -ext.length)
+    : baseName + '.decompressed';
+
+  let fileSize = 0;
+  try {
+    const stats = fs.statSync(archivePath);
+    fileSize = stats.size;
+  } catch { /* ignore */ }
+
+  return [{
+    path: decompressedName,
+    name: decompressedName,
+    isDirectory: false,
+    size: 0,
+    compressedSize: fileSize,
+    modificationDate: undefined,
+    permissions: undefined,
+    crc: undefined,
+    compressionMethod: standaloneToolName(format).toUpperCase(),
+  }];
+}
+
+async function standaloneCompressorExtract(
+  archivePath: string,
+  format: ArchiveFormat,
+  options: ExtractOptions
+): Promise<void> {
+  const toolName = standaloneToolName(format);
+  const toolPath = findTool(toolName);
+  if (!toolPath) {
+    throw new Error(`${toolName} not found. Install it via Homebrew: brew install ${toolName}`);
+  }
+
+  fs.mkdirSync(options.destination, { recursive: true });
+
+  const baseName = path.basename(archivePath);
+  const ext = '.' + format;
+  const outputName = baseName.endsWith(ext)
+    ? baseName.slice(0, -ext.length)
+    : baseName + '.decompressed';
+  const outputPath = path.join(options.destination, outputName);
+
+  const result = await runRaw(toolPath, ['-d', '-c', archivePath]);
+  if (!result.succeeded) {
+    throw new Error(`Extraction failed: ${result.stderr}`);
+  }
+  fs.writeFileSync(outputPath, result.stdoutBuffer);
+}
+
+async function standaloneCompressorCreate(
+  sourcePath: string,
+  outputPath: string,
+  format: ArchiveFormat,
+  level: number
+): Promise<void> {
+  const toolName = standaloneToolName(format);
+  const toolPath = findTool(toolName);
+  if (!toolPath) {
+    throw new Error(`${toolName} not found. Install it via Homebrew: brew install ${toolName}`);
+  }
+
+  let args: string[];
+  switch (format) {
+    case 'br':
+      args = ['-q', String(Math.min(11, level)), '-c', sourcePath];
+      break;
+    case 'lz4':
+      args = [`-${Math.max(1, Math.min(12, level))}`, '-c', sourcePath];
+      break;
+    default:
+      args = [`-${level}`, '-c', sourcePath];
+  }
+
+  const result = await runRaw(toolPath, args);
+  if (!result.succeeded) {
+    throw new Error(`Archive creation failed: ${result.stderr}`);
+  }
+  fs.writeFileSync(outputPath, result.stdoutBuffer);
+}
+
+async function standaloneCompressorTest(
+  archivePath: string,
+  format: ArchiveFormat
+): Promise<{ success: boolean; output: string }> {
+  const toolName = standaloneToolName(format);
+  const toolPath = findTool(toolName);
+  if (!toolPath) {
+    throw new Error(`${toolName} not found. Install it via Homebrew: brew install ${toolName}`);
+  }
+
+  const result = await run(toolPath, ['-t', archivePath]);
+  return { success: result.succeeded, output: result.stdout + result.stderr };
+}

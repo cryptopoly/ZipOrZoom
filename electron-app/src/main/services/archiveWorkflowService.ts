@@ -1,0 +1,426 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { ArchiveService } from './archiveService';
+import { findTool, run } from './processRunner';
+import { FORMAT_EXTENSIONS, detectFormat, type ArchiveFormat } from './types';
+import { ZipHandler } from './zipHandler';
+import { RarHandler } from './rarHandler';
+
+export interface ToolStatusEntry {
+  installed: boolean;
+  path?: string;
+}
+
+export interface RepairArchiveResult {
+  outputPath: string;
+  output: string;
+}
+
+const dragTempDirs = new Set<string>();
+
+export const ArchiveWorkflowService = {
+  async extractItemForViewing(archivePath: string, itemPath: string): Promise<string> {
+    const tempDir = path.join(
+      os.tmpdir(),
+      `ziporzoom-view-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+
+    await ArchiveService.extract(archivePath, {
+      destination: tempDir,
+      overwriteExisting: true,
+      preservePermissions: true,
+      selectedPaths: [itemPath],
+    });
+
+    const exactPath = path.join(tempDir, itemPath);
+    if (fs.existsSync(exactPath)) {
+      return exactPath;
+    }
+
+    const fallback = findExtractedFile(tempDir, path.basename(itemPath));
+    if (fallback) {
+      return fallback;
+    }
+
+    throw new Error('Could not locate the extracted file for preview.');
+  },
+
+  async extractItemsForDrag(
+    archivePath: string,
+    itemPaths: string[],
+    password?: string
+  ): Promise<string[]> {
+    if (itemPaths.length === 0) {
+      throw new Error('Select at least one archive item to drag out.');
+    }
+
+    const tempDir = path.join(
+      os.tmpdir(),
+      `ziporzoom-drag-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+    dragTempDirs.add(tempDir);
+
+    await ArchiveService.extract(archivePath, {
+      destination: tempDir,
+      overwriteExisting: true,
+      preservePermissions: true,
+      password,
+      selectedPaths: itemPaths,
+    });
+
+    const extractedPaths = itemPaths
+      .map((itemPath) => findExtractedEntry(tempDir, itemPath))
+      .filter((itemPath): itemPath is string => !!itemPath);
+
+    if (extractedPaths.length === 0) {
+      throw new Error('Could not prepare the selected items for dragging.');
+    }
+
+    return extractedPaths;
+  },
+
+  async deleteItemsFromArchive(archivePath: string, items: string[]): Promise<void> {
+    if (items.length === 0) return;
+
+    const format = detectFormat(archivePath);
+    if (format !== 'zip') {
+      throw new Error('Delete from archive is currently supported for ZIP archives only.');
+    }
+
+    const zipPath = getZipToolPath();
+    const normalizedItems = normalizeArchiveEntryPaths(items);
+
+    let result;
+    if (zipPath) {
+      result = await run(zipPath, ['-d', archivePath, ...normalizedItems]);
+    } else {
+      const sevenZipPath = getSevenZipPath();
+      if (!sevenZipPath) {
+        throw new Error('Deleting ZIP entries requires zip or 7-Zip to be installed.');
+      }
+      result = await run(sevenZipPath, ['d', archivePath, ...normalizedItems]);
+    }
+
+    if (!result.succeeded) {
+      throw new Error(result.stderr || result.stdout || 'Failed to delete items from archive.');
+    }
+  },
+
+  async recompressArchive(
+    archivePath: string,
+    targetFormat: ArchiveFormat,
+    compressionLevel = 6
+  ): Promise<string> {
+    const tempDir = path.join(
+      os.tmpdir(),
+      `ziporzoom-rezip-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+
+    fs.mkdirSync(tempDir, { recursive: true });
+
+    try {
+      await ArchiveService.extract(archivePath, {
+        destination: tempDir,
+        overwriteExisting: true,
+        preservePermissions: true,
+      });
+
+      const extractedItems = fs
+        .readdirSync(tempDir)
+        .map((name) => path.join(tempDir, name))
+        .filter((itemPath) => fs.existsSync(itemPath));
+
+      if (extractedItems.length === 0) {
+        throw new Error('Nothing was extracted from the source archive.');
+      }
+
+      const outputPath = buildRecompressedPath(archivePath, targetFormat);
+      await ArchiveService.create(outputPath, extractedItems, {
+        format: targetFormat,
+        compressionLevel,
+        updateMode: 'add',
+      });
+
+      return outputPath;
+    } finally {
+      try {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup failures
+      }
+    }
+  },
+
+  async repairArchive(archivePath: string): Promise<RepairArchiveResult> {
+    const format = detectFormat(archivePath);
+    if (format !== 'zip') {
+      throw new Error('Repair is currently supported for ZIP archives only.');
+    }
+
+    const zipPath = getZipToolPath();
+    const outputPath = buildRepairedPath(archivePath);
+
+    if (zipPath) {
+      const result = await run(zipPath, ['-FF', archivePath, '--out', outputPath]);
+
+      if (!result.succeeded) {
+        throw new Error(result.stderr || result.stdout || 'Failed to repair archive.');
+      }
+
+      return {
+        outputPath,
+        output: [result.stdout, result.stderr].filter(Boolean).join('\n').trim(),
+      };
+    }
+
+    const sevenZipPath = getSevenZipPath();
+    if (!sevenZipPath) {
+      throw new Error('Repairing ZIP archives requires zip or 7-Zip to be installed.');
+    }
+
+    return repairZipWithSevenZip(archivePath, outputPath, sevenZipPath);
+  },
+
+  async lockArchive(archivePath: string): Promise<void> {
+    const format = detectFormat(archivePath);
+    if (format !== 'rar') {
+      throw new Error('Locking is currently supported for RAR archives only.');
+    }
+
+    await RarHandler.lockArchive(archivePath);
+  },
+
+  async runBatchOperation(
+    operation: 'test' | 'extract' | 'delete',
+    archives: string[],
+    destination?: string
+  ): Promise<void> {
+    for (const archivePath of archives) {
+      switch (operation) {
+        case 'test': {
+          const result = await ArchiveService.test(archivePath);
+          if (!result.success) {
+            throw new Error(result.output || 'Archive test failed.');
+          }
+          break;
+        }
+        case 'extract': {
+          const outputDir = destination ?? defaultExtractDestination(archivePath);
+          await ArchiveService.extract(archivePath, {
+            destination: outputDir,
+            overwriteExisting: true,
+            preservePermissions: true,
+          });
+          break;
+        }
+        case 'delete':
+          fs.rmSync(archivePath, { force: true });
+          break;
+      }
+    }
+  },
+
+  getToolStatus(): Record<string, ToolStatusEntry> {
+    return {
+      zip: toolEntry(findTool('zip')),
+      unzip: toolEntry(findTool('unzip')),
+      tar: toolEntry(findTool('tar')),
+      sevenZip: toolEntry(findTool('7zz') ?? findTool('7z')),
+      rar: toolEntry(findTool('rar')),
+      unrar: toolEntry(findTool('unrar')),
+      zstd: toolEntry(findTool('zstd')),
+      brotli: toolEntry(findTool('brotli')),
+      lz4: toolEntry(findTool('lz4')),
+      gzip: toolEntry(findTool('gzip')),
+      bzip2: toolEntry(findTool('bzip2')),
+      xz: toolEntry(findTool('xz')),
+    };
+  },
+
+  async readArchiveComment(archivePath: string): Promise<string> {
+    try {
+      const format = detectFormat(archivePath);
+      if (format === 'zip') {
+        return (await ZipHandler.readComment(archivePath)) ?? '';
+      }
+      if (format === 'rar') {
+        return (await RarHandler.readComment(archivePath)) ?? '';
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  },
+
+  cleanupTemporaryDragExports(): void {
+    for (const tempDir of dragTempDirs) {
+      try {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup failures
+      }
+    }
+    dragTempDirs.clear();
+  },
+};
+
+function toolEntry(toolPath: string | null): ToolStatusEntry {
+  return toolPath ? { installed: true, path: toolPath } : { installed: false };
+}
+
+function getZipToolPath(): string | null {
+  return process.platform === 'win32' ? findTool('zip') : '/usr/bin/zip';
+}
+
+function getSevenZipPath(): string | null {
+  return findTool('7zz') ?? findTool('7z') ?? findTool('7z.exe');
+}
+
+function buildRecompressedPath(sourcePath: string, format: ArchiveFormat): string {
+  const targetExtension = FORMAT_EXTENSIONS[format]?.[0] ?? format;
+  const directory = path.dirname(sourcePath);
+  const baseName = stripArchiveExtension(path.basename(sourcePath));
+
+  let candidate = path.join(directory, `${baseName}.${targetExtension}`);
+  if (samePath(candidate, sourcePath) || fs.existsSync(candidate)) {
+    candidate = path.join(directory, `${baseName}-recompressed.${targetExtension}`);
+  }
+
+  let counter = 2;
+  while (fs.existsSync(candidate) && !samePath(candidate, sourcePath)) {
+    candidate = path.join(directory, `${baseName}-recompressed-${counter}.${targetExtension}`);
+    counter += 1;
+  }
+
+  return candidate;
+}
+
+function buildRepairedPath(sourcePath: string): string {
+  const directory = path.dirname(sourcePath);
+  const baseName = stripArchiveExtension(path.basename(sourcePath));
+  let candidate = path.join(directory, `${baseName}-repaired.zip`);
+  let counter = 2;
+
+  while (fs.existsSync(candidate) && !samePath(candidate, sourcePath)) {
+    candidate = path.join(directory, `${baseName}-repaired-${counter}.zip`);
+    counter += 1;
+  }
+
+  return candidate;
+}
+
+function stripArchiveExtension(fileName: string): string {
+  const detected = detectFormat(fileName);
+  if (!detected) {
+    return fileName.replace(/\.[^.]+$/, '');
+  }
+
+  const extensions = FORMAT_EXTENSIONS[detected] ?? [];
+  const lower = fileName.toLowerCase();
+  const match = extensions.find((extension) => lower.endsWith(`.${extension.toLowerCase()}`));
+  if (!match) {
+    return fileName.replace(/\.[^.]+$/, '');
+  }
+
+  return fileName.slice(0, -(match.length + 1));
+}
+
+function defaultExtractDestination(archivePath: string): string {
+  const folderName = stripArchiveExtension(path.basename(archivePath));
+  return path.join(path.dirname(archivePath), folderName);
+}
+
+function samePath(left: string, right: string): boolean {
+  return path.resolve(left) === path.resolve(right);
+}
+
+function normalizeArchiveEntryPaths(items: string[]): string[] {
+  return items.map((item) => item.replace(/\/$/, ''));
+}
+
+function findExtractedEntry(rootDir: string, itemPath: string): string | null {
+  const normalizedItemPath = itemPath.replace(/\/$/, '');
+  const exactPath = path.join(rootDir, normalizedItemPath);
+  if (fs.existsSync(exactPath)) {
+    return exactPath;
+  }
+
+  const fallback = findExtractedFile(rootDir, path.basename(normalizedItemPath));
+  return fallback ?? null;
+}
+
+function findExtractedFile(rootDir: string, targetName: string): string | null {
+  const queue = [rootDir];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(current, entry.name);
+      if (entry.name === targetName) {
+        return fullPath;
+      }
+      if (entry.isDirectory()) {
+        queue.push(fullPath);
+      }
+    }
+  }
+
+  return null;
+}
+
+async function repairZipWithSevenZip(
+  archivePath: string,
+  outputPath: string,
+  sevenZipPath: string
+): Promise<RepairArchiveResult> {
+  const tempDir = path.join(
+    os.tmpdir(),
+    `ziporzoom-repair-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
+  const recoveredDir = path.join(tempDir, 'recovered');
+  fs.mkdirSync(recoveredDir, { recursive: true });
+
+  try {
+    const extractResult = await run(sevenZipPath, ['x', '-y', archivePath, `-o${recoveredDir}`]);
+    const recoveredItems = fs
+      .readdirSync(recoveredDir)
+      .map((name) => path.join(recoveredDir, name))
+      .filter((candidate) => fs.existsSync(candidate));
+
+    if (recoveredItems.length === 0) {
+      throw new Error(extractResult.stderr || extractResult.stdout || 'Failed to recover any files from archive.');
+    }
+
+    await ArchiveService.create(outputPath, recoveredItems, {
+      format: 'zip',
+      compressionLevel: 6,
+      updateMode: 'add',
+    });
+
+    const details = [extractResult.stdout, extractResult.stderr]
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+
+    return {
+      outputPath,
+      output: [
+        details,
+        `Recovered ${recoveredItems.length} top-level item${recoveredItems.length === 1 ? '' : 's'} and rebuilt the archive with 7-Zip.`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+        .trim(),
+    };
+  } finally {
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup failures
+    }
+  }
+}

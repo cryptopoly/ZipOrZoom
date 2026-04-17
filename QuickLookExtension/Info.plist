@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>ZipOrZoomQuickLook</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.ziporzoom.app.quicklook</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>ZipOrZoomQuickLook</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.quicklook.preview</string>
+        <key>NSExtensionPrincipalClass</key>
+        <string>$(PRODUCT_MODULE_NAME).PreviewProvider</string>
+    </dict>
+    <key>QLSupportedContentTypes</key>
+    <array>
+        <string>public.zip-archive</string>
+        <string>com.pkware.zip-archive</string>
+        <string>public.tar-archive</string>
+        <string>org.gnu.gnu-zip-archive</string>
+        <string>public.bzip2-archive</string>
+        <string>org.tukaani.xz-archive</string>
+        <string>com.rarlab.rar-archive</string>
+        <string>org.7-zip.7-zip-archive</string>
+        <string>com.ziporzoom.zstd-archive</string>
+        <string>com.ziporzoom.lz4-archive</string>
+    </array>
+    <key>QLSupportsSearchableItems</key>
+    <false/>
+</dict>
+</plist>

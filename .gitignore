@@ -1,0 +1,16 @@
+.build/
+MacRAR.app/
+ZipOrZoom.app/
+*.o
+*.d
+*.dia
+*.swp
+.DS_Store
+.claude/
+
+# Electron
+electron-app/node_modules/
+electron-app/dist/
+electron-app/release/
+electron-app/.env.local
+electron-app/env.local

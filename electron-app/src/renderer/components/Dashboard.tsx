@@ -1,0 +1,280 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useArchive } from '../hooks/useArchive';
+import type { Preferences, WatchActivity, WatchRule } from '../types';
+import appIcon from '../assets/ziporzoom-icon.png';
+
+const defaultPrefs: Preferences = {
+  defaultFormat: 'zip',
+  compressionLevel: 6,
+  extractToSubfolder: true,
+  overwriteExisting: false,
+  openAfterExtract: true,
+  updateServerURL: 'http://localhost:4040',
+  autoCheckUpdates: true,
+  theme: 'dark',
+};
+
+export const Dashboard: React.FC = () => {
+  const openArchive = useArchive((s) => s.openArchive);
+  const setDialog = useArchive((s) => s.setDialog);
+
+  const [recentArchives, setRecentArchives] = useState<string[]>([]);
+  const [watchRules, setWatchRules] = useState<WatchRule[]>([]);
+  const [watchActivity, setWatchActivity] = useState<WatchActivity[]>([]);
+  const [prefs, setPrefs] = useState<Preferences>(defaultPrefs);
+  const [platform, setPlatform] = useState('cross-platform');
+  const [isCompressing, setIsCompressing] = useState(false);
+  const [compressStatus, setCompressStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      window.api.getHistory().catch(() => []),
+      window.api.getWatchRules().catch(() => []),
+      window.api.getWatchActivity().catch(() => []),
+      window.api.getPreferences().catch(() => defaultPrefs),
+      window.api.getPlatform().catch(() => 'unknown'),
+    ]).then(([history, rules, activity, savedPrefs, platformName]) => {
+      setRecentArchives(history);
+      setWatchRules(rules);
+      setWatchActivity(activity);
+      setPrefs({ ...defaultPrefs, ...savedPrefs });
+      setPlatform(platformLabel(platformName));
+    });
+  }, []);
+
+  const activeWatchRules = useMemo(
+    () => watchRules.filter((rule) => rule.enabled),
+    [watchRules]
+  );
+
+  const handleOpen = async () => {
+    const archivePath = await window.api.selectArchive();
+    if (archivePath) {
+      await openArchive(archivePath);
+    }
+  };
+
+  const handleQuickCompress = async (filePaths: string[]) => {
+    if (filePaths.length === 0) return;
+
+    const destination = dirname(filePaths[0]);
+    const baseName = filePaths.length === 1
+      ? stripExtension(basename(filePaths[0]))
+      : 'Archive';
+
+    setIsCompressing(true);
+    setCompressStatus(null);
+
+    try {
+      await window.api.createArchive({
+        name: baseName,
+        destination,
+        format: prefs.defaultFormat,
+        compressionLevel: prefs.compressionLevel,
+        files: filePaths,
+      });
+
+      const archivePath = `${destination}/${withExtension(baseName, prefs.defaultFormat)}`;
+      setCompressStatus(`Created ${basename(archivePath)}`);
+      await openArchive(archivePath);
+    } catch (error) {
+      setCompressStatus(error instanceof Error ? `Error: ${error.message}` : 'Error creating archive');
+    } finally {
+      setIsCompressing(false);
+    }
+  };
+
+  const onDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const filePaths = Array.from(event.dataTransfer.files)
+      .map((file) => file.path)
+      .filter(Boolean);
+
+    await handleQuickCompress(filePaths);
+  };
+
+  return (
+    <div className="dashboard-shell">
+      <div className="dashboard-scroll">
+        <section className="dashboard-header">
+          <div className="dashboard-brand-mark">
+            <img src={appIcon} alt="ZipOrZoom icon" className="dashboard-brand-image" />
+          </div>
+          <div>
+            <h1>ZipOrZoom</h1>
+            <p>Archive manager for {platform}</p>
+          </div>
+        </section>
+
+        <section className="dashboard-actions">
+          <ActionCard
+            icon={'\uD83D\uDCC1'}
+            title="Open Archive"
+            shortcut="Ctrl/Cmd+O"
+            onClick={handleOpen}
+          />
+          <ActionCard
+            icon="+"
+            title="Create New"
+            shortcut="Ctrl/Cmd+N"
+            onClick={() => setDialog('createDialog', true)}
+          />
+          <ActionCard
+            icon="?"
+            title="Help Guide"
+            shortcut="Ctrl/Cmd+?"
+            onClick={() => setDialog('helpGuide', true)}
+          />
+        </section>
+
+        <section
+          className={`dashboard-dropzone ${isCompressing ? 'is-busy' : ''}`}
+          onDrop={onDrop}
+          onDragOver={(event) => event.preventDefault()}
+        >
+          {isCompressing ? (
+            <div className="dashboard-drop-copy">Compressing...</div>
+          ) : (
+            <>
+              <div className="dashboard-drop-icon">{'\u21E9'}</div>
+              <div className="dashboard-drop-copy">Drop files here to compress instantly</div>
+            </>
+          )}
+        </section>
+
+        {compressStatus && (
+          <div className={`dashboard-inline-status ${compressStatus.startsWith('Error:') ? 'is-error' : ''}`}>
+            {compressStatus}
+          </div>
+        )}
+
+        {recentArchives.length > 0 && (
+          <DashboardSection title="Recent Archives" icon={'\u23F2'}>
+            <div className="dashboard-list">
+              {recentArchives.slice(0, 8).map((archivePath) => (
+                <button
+                  key={archivePath}
+                  className="dashboard-list-row"
+                  onClick={() => {
+                    void openArchive(archivePath);
+                  }}
+                >
+                  <span className="dashboard-list-icon">{'\uD83D\uDCE6'}</span>
+                  <span className="dashboard-list-main">
+                    <span className="dashboard-list-title">{basename(archivePath)}</span>
+                    <span className="dashboard-list-subtitle">{dirname(archivePath)}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </DashboardSection>
+        )}
+
+        {(activeWatchRules.length > 0 || watchActivity.length > 0) && (
+          <DashboardSection title="Watch Folders" icon={'\uD83D\uDC41'}>
+            <div className="dashboard-watch-head">
+              <span>{activeWatchRules.length} active folder(s)</span>
+              <button className="btn btn-small" onClick={() => setDialog('watchDialog', true)}>
+                Manage
+              </button>
+            </div>
+            <div className="dashboard-watch-activity">
+              {watchActivity.slice(0, 3).map((activity, index) => (
+                <div key={`${activity.timestamp}-${index}`} className="dashboard-watch-row">
+                  <span className={`dashboard-watch-dot ${activity.result === 'Success' ? 'is-success' : activity.result === 'Running' ? 'is-running' : 'is-failed'}`} />
+                  <span className="dashboard-watch-main">
+                    <span className="dashboard-watch-title">{activity.file}</span>
+                    <span className="dashboard-watch-subtitle">{relativeTime(activity.timestamp)}</span>
+                  </span>
+                  <span className="dashboard-watch-result">{activity.result}</span>
+                </div>
+              ))}
+            </div>
+          </DashboardSection>
+        )}
+
+        <footer className="dashboard-footer">
+          ZIP · TAR · GZ · BZ2 · XZ · RAR · 7Z · ZSTD · Brotli · LZ4
+        </footer>
+      </div>
+    </div>
+  );
+};
+
+const ActionCard: React.FC<{
+  icon: string;
+  title: string;
+  shortcut: string;
+  onClick: () => void;
+}> = ({ icon, title, shortcut, onClick }) => (
+  <button className="dashboard-action-card" onClick={onClick}>
+    <span className="dashboard-action-icon">{icon}</span>
+    <span className="dashboard-action-title">{title}</span>
+    <span className="dashboard-action-shortcut">{shortcut}</span>
+  </button>
+);
+
+const DashboardSection: React.FC<{
+  title: string;
+  icon: string;
+  children: React.ReactNode;
+}> = ({ title, icon, children }) => (
+  <section className="dashboard-section">
+    <div className="dashboard-section-title">
+      <span>{icon}</span>
+      <span>{title}</span>
+    </div>
+    {children}
+  </section>
+);
+
+function basename(filePath: string): string {
+  const parts = filePath.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? filePath;
+}
+
+function dirname(filePath: string): string {
+  const parts = filePath.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 1) return filePath;
+  const root = filePath.startsWith('/') ? '/' : '';
+  const prefix = /^[A-Za-z]:\\/.test(filePath) ? `${parts[0]}\\` : root;
+  const dirParts = prefix ? parts.slice(1, -1) : parts.slice(0, -1);
+  return `${prefix}${dirParts.join(prefix === '/' ? '/' : filePath.includes('\\') ? '\\' : '/')}` || filePath;
+}
+
+function stripExtension(fileName: string): string {
+  const idx = fileName.lastIndexOf('.');
+  return idx > 0 ? fileName.slice(0, idx) : fileName;
+}
+
+function withExtension(name: string, format: string): string {
+  return name.endsWith(`.${format}`) ? name : `${name}.${format}`;
+}
+
+function platformLabel(platformName: string): string {
+  switch (platformName) {
+    case 'darwin':
+      return 'macOS';
+    case 'win32':
+      return 'Windows';
+    case 'linux':
+      return 'Linux';
+    default:
+      return 'your platform';
+  }
+}
+
+function relativeTime(timestamp: string): string {
+  const deltaMs = Date.now() - new Date(timestamp).getTime();
+  if (!Number.isFinite(deltaMs)) return timestamp;
+
+  const minutes = Math.round(deltaMs / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hr ago`;
+
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
