@@ -17,7 +17,7 @@
 ---
 
 > **Status:** early development (Electron app v0.2.0). Expect rough edges. The Electron app (Electron + React + TypeScript) is the product on macOS, Windows, and Linux.
-> A separate native Swift app exists in this repo but is in development and **not released**.
+> On macOS it also includes a Finder right-click menu and a Quick Look preview for archives.
 
 ---
 
@@ -50,7 +50,10 @@ ZipOrZoom is a free, open-source archive manager built with Electron. It is a fr
 | **Windows (x64, ia32)** | `.exe` (NSIS installer), portable `.exe` (x64) | Not code-signed, so SmartScreen will warn |
 | **Linux (x64, ARM64)** | `.AppImage`, `.deb` | AppImage needs `chmod +x` |
 
-The native Swift macOS app is not part of releases. It is being reduced to a Finder right-click / Quick Look extension host, which is not shipped yet.
+On macOS the app includes two extensions:
+
+- **Finder menu:** right-click files for "Compress with ZipOrZoom", or archives for "Extract Here with ZipOrZoom" and "Open in ZipOrZoom". The whole selection is passed to the app, which asks you to confirm before it compresses or extracts. Turn it on in System Settings > General > Login Items & Extensions (Finder section).
+- **Quick Look:** press Space on a zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz or tar.zst file in Finder to see its file list. Large or slow archives show a note instead; open them in the app.
 
 ---
 
@@ -132,9 +135,9 @@ npm run package:linux    # Linux (AppImage + .deb)
 
 Output is written to `electron-app/release/`.
 
-### Native Swift App (in development, not released)
+### macOS Finder and Quick Look Extensions
 
-An experimental SwiftUI app lives in `Sources/`, `FinderExtension/`, and `QuickLookExtension/`. It needs Swift 5.9+ and macOS 13+. `./build-app.sh` builds an ad-hoc-signed `.app` for local testing only (no notarization). The Finder extension, Quick Look preview, and Shortcuts integration do not work yet.
+The extensions are small Swift app extensions in `FinderExtension/` and `QuickLookExtension/`, with shared code in `Sources/ArchiveListing` (`swift test` runs its tests). `npm run package:mac` builds them with `scripts/build-mac-extensions.sh` (needs Xcode or the Command Line Tools) and embeds them in `ZipOrZoom.app/Contents/PlugIns`; `scripts/sign-mac.cjs` signs them with their own sandbox entitlements. The Finder extension hands the selection to the app through a `ziporzoom://` URL; the Quick Look extension lists archives with its own copy of the bundled 7-Zip.
 
 ### Release Workflow
 
@@ -225,7 +228,7 @@ Install `unrar` (see [Requirements](#requirements)). Password-protected RAR arch
 | Persistence | electron-store |
 | Build & HMR | Vite |
 | Packaging | electron-builder |
-| Native macOS app (in development) | Swift 5.9+, SwiftUI, Swift Package Manager |
+| macOS Finder / Quick Look extensions | Swift, Swift Package Manager (tests) |
 
 ---
 
@@ -240,11 +243,11 @@ electron-app/               # The app
   scripts/                  # Packaging and notarization helpers
   electron-builder.yml
 
-Sources/ZipOrZoom/          # Native macOS app (Swift, in development)
-FinderExtension/            # Finder extension (not working yet)
-QuickLookExtension/         # Quick Look extension (not working yet)
-Package.swift
-build-app.sh                # Local ad-hoc-signed build of the Swift app
+FinderExtension/            # macOS Finder menu extension (Swift)
+QuickLookExtension/         # macOS Quick Look preview extension (Swift)
+Sources/ArchiveListing/     # Code shared by the extensions
+Tests/ArchiveListingTests/
+Package.swift               # For `swift test`; the extensions are built by electron-app/scripts
 
 .github/workflows/
   release.yml               # Tag-triggered release build
