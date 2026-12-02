@@ -58,6 +58,20 @@ function decompressProgram(compressor: string): string {
   return isGnuTar() ? program : `${program} -d -c`;
 }
 
+/** Entry names exactly as stored, read with GNU tar (`readArgs`: its decompression flags). */
+async function gnuStoredNames(archivePath: string, readArgs: string[]): Promise<Set<string>> {
+  const result = await run(TAR_PATH, [...readArgs, '-t', '--quoting-style=literal', '-f', archivePath], { env: parseableEnv() });
+  return new Set(result.succeeded ? result.stdout.split('\n') : []);
+}
+
+/** `name`, or `./name` when only that form is stored. */
+function storedSpelling(name: string, stored: Set<string>): string {
+  const bare = name.replace(/\/+$/, '');
+  if (stored.has(name) || stored.has(bare) || stored.has(`${bare}/`)) return name;
+  if (stored.has(`./${bare}`) || stored.has(`./${bare}/`)) return `./${bare}`;
+  return name;
+}
+
 function needsExternalCompressor(format: ArchiveFormat): boolean {
   return format === 'tarZst' || format === 'tarBr' || format === 'tarLz4';
 }
@@ -148,10 +162,15 @@ export const TarHandler = {
     // GNU tar's -k fails on existing files; --skip-old-files keeps them quietly like bsdtar's -k.
     if (!options.overwriteExisting) args.push(gnu ? '--skip-old-files' : '-k');
     if (options.selectedPaths?.length) {
-      // bsdtar always treats names as patterns; GNU tar can match them verbatim.
-      args.push(...(gnu
-        ? ['--no-wildcards', '--', ...options.selectedPaths]
-        : ['--', ...options.selectedPaths.map(escapeGlobPattern)]));
+      if (gnu) {
+        // GNU tar matches names verbatim, but unlike bsdtar it does not ignore
+        // a leading `./`, which listings strip. Use the stored spelling.
+        const stored = await gnuStoredNames(archivePath, args.slice(0, args.indexOf('-x')));
+        args.push('--no-wildcards', '--', ...options.selectedPaths.map((name) => storedSpelling(name, stored)));
+      } else {
+        // bsdtar always treats names as patterns.
+        args.push('--', ...options.selectedPaths.map(escapeGlobPattern));
+      }
     }
 
     const result = await run(TAR_PATH, args);
