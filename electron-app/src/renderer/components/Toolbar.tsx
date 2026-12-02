@@ -61,7 +61,7 @@ export const Toolbar: React.FC = () => {
   const handleView = async () => {
     if (!archiveURL || selectedItems.size !== 1) return;
     const itemPath = Array.from(selectedItems)[0];
-    await window.api.viewFile(archiveURL, itemPath);
+    await window.api.viewFile(archiveURL, itemPath, useArchive.getState().password || undefined);
   };
 
   const actions: ToolbarAction[] = [

@@ -20,7 +20,7 @@ export interface Preferences {
   preservePermissions: boolean;
   openAfterExtract: boolean;
   autoCheckUpdates: boolean;
-  theme: 'dark' | 'light';
+  theme: 'system' | 'dark' | 'light';
 }
 
 const DEFAULT_PREFERENCES: Preferences = {
@@ -34,7 +34,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   preservePermissions: true,
   openAfterExtract: true,
   autoCheckUpdates: true,
-  theme: 'dark',
+  theme: 'system',
 };
 
 type PreferencesStoreInstance = {

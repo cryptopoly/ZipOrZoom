@@ -109,8 +109,8 @@ export function registerIpcHandlers(appUrls: AppUrlConfig): void {
     return ArchiveService.test(archivePath, password);
   });
 
-  handle('archive:viewFile', async (event, archivePath: string, itemPath: string) => {
-    const extractedPath = await ArchiveWorkflowService.extractItemForViewing(archivePath, itemPath);
+  handle('archive:viewFile', async (event, archivePath: string, itemPath: string, password?: string) => {
+    const extractedPath = await ArchiveWorkflowService.extractItemForViewing(archivePath, itemPath, password);
     if (isLaunchablePath(itemPath) || isLaunchablePath(extractedPath)) {
       // Opening this could run code. Never launch it; offer to reveal it instead.
       const window = BrowserWindow.fromWebContents(event.sender);
@@ -175,6 +175,10 @@ export function registerIpcHandlers(appUrls: AppUrlConfig): void {
 
   handle('archive:split', async (_event, archivePath: string, splitSizeBytes: number) => {
     return SplitArchiveService.split(archivePath, splitSizeBytes);
+  });
+
+  handle('archive:joinSplit', async (_event, partPath: string) => {
+    return SplitArchiveService.join(partPath);
   });
 
   handle('archive:createSfx', async (_event, archivePath: string, title?: string) => {

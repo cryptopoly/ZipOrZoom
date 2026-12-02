@@ -267,6 +267,23 @@ export const useArchive = create<ArchiveState>((set, get) => ({
 
   // Actions
   openArchive: async (path: string, password?: string) => {
+    const splitMatch = /^(.*)\.part\d{3}$/.exec(path);
+    if (splitMatch) {
+      const joinedName = splitMatch[1].split(/[\\/]/).pop() || splitMatch[1];
+      const confirmed = await get().requestConfirm({
+        title: 'Join split archive',
+        message: `This is one part of a split archive. Join all parts into "${joinedName}" next to them and open it?`,
+        confirmLabel: 'Join and open',
+        destructive: false,
+      });
+      if (!confirmed) return;
+      try {
+        path = await window.api.joinSplitArchive(path);
+      } catch (err) {
+        set({ error: toErrorMessage(err, 'Could not join split archive'), statusMessage: 'Could not join split archive' });
+        return;
+      }
+    }
     set({ isLoading: true, error: null, statusMessage: 'Opening archive...' });
     try {
       const { result, password: usedPassword } = await get().withPassword(path, password, (pw) =>

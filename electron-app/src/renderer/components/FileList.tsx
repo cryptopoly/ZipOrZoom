@@ -53,11 +53,11 @@ function reportViewError(err: unknown): void {
 }
 
 function openItem(item: ArchiveItem): void {
-  const { archiveURL, navigateInto } = useArchive.getState();
+  const { archiveURL, navigateInto, password } = useArchive.getState();
   if (item.isDirectory) {
     navigateInto(item);
   } else if (archiveURL) {
-    window.api.viewFile(archiveURL, item.path).catch(reportViewError);
+    window.api.viewFile(archiveURL, item.path, password || undefined).catch(reportViewError);
   }
 }
 
@@ -321,7 +321,7 @@ export const FileList: React.FC = () => {
         if (mod && item) {
           state.selectItem(item.id, true);
         } else if (item && !item.isDirectory && archiveURL) {
-          window.api.viewFile(archiveURL, item.path).catch(reportViewError);
+          window.api.viewFile(archiveURL, item.path, state.password || undefined).catch(reportViewError);
         }
         break;
       }

@@ -349,8 +349,8 @@ const api = {
   },
 
   // ── Utilities ───────────────────────────────────────────────────────
-  viewFile(archivePath: string, itemPath: string) {
-    return ipcRenderer.invoke('archive:viewFile', archivePath, itemPath);
+  viewFile(archivePath: string, itemPath: string, password?: string) {
+    return ipcRenderer.invoke('archive:viewFile', archivePath, itemPath, password);
   },
 
   startArchiveDrag(archivePath: string, itemPaths: string[], password?: string) {
@@ -379,6 +379,10 @@ const api = {
 
   splitArchive(archivePath: string, splitSizeBytes: number) {
     return ipcRenderer.invoke('archive:split', archivePath, splitSizeBytes);
+  },
+
+  joinSplitArchive(partPath: string): Promise<string> {
+    return ipcRenderer.invoke('archive:joinSplit', partPath);
   },
 
   createSfx(archivePath: string, title?: string) {

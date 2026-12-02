@@ -246,7 +246,7 @@ declare global {
       onFileOpened: (callback: (path: string) => void) => () => void;
       onMenuCommand: (callback: (command: string, payload?: unknown) => void) => () => void;
       onBenchmarkProgress: (callback: (progress: { currentTest: string }) => void) => () => void;
-      viewFile: (archivePath: string, itemPath: string) => Promise<void>;
+      viewFile: (archivePath: string, itemPath: string, password?: string) => Promise<void>;
       startArchiveDrag: (archivePath: string, itemPaths: string[], password?: string) => Promise<void>;
       getToolStatus: () => Promise<Record<string, { installed: boolean; version?: string; path?: string }>>;
       installTool: (name: string) => Promise<{
@@ -257,6 +257,7 @@ declare global {
       repairArchive: (archivePath: string) => Promise<RepairArchiveResult>;
       lockArchive: (archivePath: string) => Promise<void>;
       splitArchive: (archivePath: string, splitSizeBytes: number) => Promise<string[]>;
+      joinSplitArchive: (partPath: string) => Promise<string>;
       createSfx: (archivePath: string, title?: string) => Promise<string>;
       getHistory: () => Promise<string[]>;
       getHistoryTimeline: (archivePath: string) => Promise<ArchiveVersion[]>;
