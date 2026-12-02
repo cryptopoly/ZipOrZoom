@@ -1,31 +1,40 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Version placeholders are filled in from electron-app/package.json by build-mac-extensions.sh. -->
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>ZipOrZoom Finder Menu</string>
     <key>CFBundleExecutable</key>
     <string>ZipOrZoomFinder</string>
     <key>CFBundleIdentifier</key>
     <string>com.ziporzoom.app.finder</string>
-    <key>CFBundleName</key>
-    <string>ZipOrZoom Finder</string>
-    <key>CFBundleDisplayName</key>
-    <string>ZipOrZoom Finder</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>ZipOrZoomFinder</string>
     <key>CFBundlePackageType</key>
     <string>XPC!</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1</string>
+    <string>__VERSION__</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>__VERSION__</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array>
+        <string>MacOSX</string>
+    </array>
     <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+    <string>12.0</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key>
         <string>com.apple.FinderSync</string>
         <key>NSExtensionPrincipalClass</key>
-        <string>ZipOrZoomFinder.FinderSync</string>
+        <string>FinderSync</string>
+        <key>NSExtensionAttributes</key>
+        <dict/>
     </dict>
 </dict>
 </plist>

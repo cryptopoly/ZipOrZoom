@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu, dialog, shell, session } from 'electron';
+import * as fs from 'fs';
 import * as path from 'path';
 import { registerIpcHandlers } from './ipc';
 import { WatchFolderService } from './services/watchFolderService';
@@ -7,9 +8,18 @@ import { killAllChildren } from './services/processRunner';
 import { AutoUpdateService } from './services/autoUpdateService';
 import { PreferencesStore } from './services/preferencesStore';
 import { isTrustedAppUrl, type AppUrlConfig } from './security';
+import { ArchiveService } from './services/archiveService';
+import {
+  describePaths,
+  extractHereDestination,
+  parseShellRequestUrl,
+  type ShellRequest,
+} from './shellRequests';
 
 let mainWindow: BrowserWindow | null = null;
 const pendingOpenPaths: string[] = [];
+const pendingShellRequests: ShellRequest[] = [];
+let shellRequestRunning = false;
 
 const isDev = !app.isPackaged;
 const devServerURL = process.env['VITE_DEV_SERVER_URL'] ?? 'http://localhost:5173';
@@ -53,6 +63,7 @@ function createWindow(): void {
 
   mainWindow.webContents.on('did-finish-load', () => {
     flushPendingOpenPaths();
+    void flushPendingShellRequests();
   });
 
   if (isDev) {
@@ -87,6 +98,110 @@ function flushPendingOpenPaths(): void {
     if (nextPath) {
       mainWindow.webContents.send('file-opened', nextPath);
     }
+  }
+}
+
+// ──────────────────────────────────────────────────────────
+//  Finder extension requests (ziporzoom:// URLs)
+// ──────────────────────────────────────────────────────────
+
+async function flushPendingShellRequests(): Promise<void> {
+  if (shellRequestRunning || !mainWindow || mainWindow.webContents.isLoadingMainFrame()) {
+    return;
+  }
+  shellRequestRunning = true;
+  try {
+    while (pendingShellRequests.length > 0 && mainWindow) {
+      const request = pendingShellRequests.shift();
+      if (request) {
+        await handleShellRequest(mainWindow, request);
+      }
+    }
+  } finally {
+    shellRequestRunning = false;
+  }
+}
+
+async function confirmShellRequest(window: BrowserWindow, message: string, button: string, paths: string[]): Promise<boolean> {
+  window.show();
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question',
+    buttons: [button, 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    message,
+    detail: `${describePaths(paths)}\n\nThis request came from the Finder menu or another app. Continue only if you asked for it.`,
+  });
+  return response === 0;
+}
+
+async function handleShellRequest(window: BrowserWindow, request: ShellRequest): Promise<void> {
+  const count = request.paths.length;
+  switch (request.action) {
+    case 'open':
+      request.paths.forEach(queueOpenPath);
+      return;
+
+    case 'compress': {
+      const ok = await confirmShellRequest(
+        window,
+        `Compress ${count === 1 ? `"${path.basename(request.paths[0])}"` : `${count} items`} with ZipOrZoom?`,
+        'Choose Options…',
+        request.paths,
+      );
+      if (!ok) return;
+      // The New Archive dialog is the next step; nothing is written until the user creates the archive.
+      window.webContents.send('menu:newArchive', {
+        files: request.paths,
+        destination: path.dirname(request.paths[0]),
+        archiveName: count === 1 ? path.basename(request.paths[0]).replace(/\.[^.]+$/, '') || 'Archive' : 'Archive',
+      });
+      return;
+    }
+
+    case 'extract': {
+      const ok = await confirmShellRequest(
+        window,
+        `Extract ${count === 1 ? `"${path.basename(request.paths[0])}"` : `${count} archives`} next to ${count === 1 ? 'it' : 'each archive'}?`,
+        'Extract',
+        request.paths,
+      );
+      if (!ok) return;
+      await extractHere(window, request.paths);
+      return;
+    }
+  }
+}
+
+/** Extracts each archive into a new folder beside it; never overwrites. */
+async function extractHere(window: BrowserWindow, archives: string[]): Promise<void> {
+  const failures: string[] = [];
+  window.setProgressBar(2);  // indeterminate
+  try {
+    for (const archive of archives) {
+      const destination = extractHereDestination(archive);
+      try {
+        fs.mkdirSync(destination, { recursive: true });
+        await ArchiveService.extract(archive, { destination, overwriteExisting: false, preservePermissions: true });
+      } catch (error) {
+        try {
+          fs.rmdirSync(destination);  // only succeeds if nothing was extracted
+        } catch {
+          // keep partial output for the user to inspect
+        }
+        failures.push(`${path.basename(archive)}: ${error instanceof Error ? error.message : String(error)}`);
+        queueOpenPath(archive);  // the app can ask for a password or show details
+      }
+    }
+  } finally {
+    window.setProgressBar(-1);
+  }
+  if (failures.length > 0) {
+    await dialog.showMessageBox(window, {
+      type: 'warning',
+      message: failures.length === 1 ? 'Could not extract the archive.' : `Could not extract ${failures.length} archives.`,
+      detail: failures.join('\n'),
+    });
   }
 }
 
@@ -395,6 +510,7 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   flushPendingOpenPaths();
+  void flushPendingShellRequests();
   AutoUpdateService.scheduleStartupCheck(PreferencesStore.get().autoCheckUpdates);
 
   app.on('activate', () => {
@@ -418,6 +534,24 @@ app.on('open-file', (event, filePath) => {
   }
 
   queueOpenPath(filePath);
+});
+
+// Registered before ready so a URL that launches the app is not missed.
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  const request = parseShellRequestUrl(url);
+  if (!request) {
+    console.warn('Ignored an invalid ziporzoom:// request.');
+    return;
+  }
+  pendingShellRequests.push(request);
+  if (!app.isReady()) {
+    return;
+  }
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+  void flushPendingShellRequests();
 });
 
 app.on('window-all-closed', () => {

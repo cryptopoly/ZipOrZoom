@@ -1,100 +1,67 @@
 import Cocoa
 import FinderSync
 
-class FinderSync: FIFinderSync {
-
-    // Archive file extensions we recognise
-    private static let archiveExtensions: Set<String> = [
-        "zip", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz",
-        "rar", "7z", "zst", "tzst", "br", "lz4"
-    ]
+/// Finder context menu for ZipOrZoom. It does no archive work: each item
+/// hands the whole selection to the containing ZipOrZoom app through a
+/// `ziporzoom://` URL, and the app asks the user to confirm.
+/// Compiled together with Sources/ArchiveListing by build-mac-extensions.sh.
+@objc(FinderSync)
+final class FinderSync: FIFinderSync {
 
     override init() {
         super.init()
-        // Monitor the user's home directory (Finder Sync requires at least one observed folder)
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        FIFinderSyncController.default().directoryURLs = [home]
+        // Menus only appear for items inside observed folders; observe everything.
+        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
     }
 
-    // MARK: - Context Menu
-
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
+        guard menuKind == .contextualMenuForItems else { return nil }
+        let selection = selectedPaths()
+        guard !selection.isEmpty else { return nil }
+
         let menu = NSMenu(title: "ZipOrZoom")
-
-        let items = FIFinderSyncController.default().selectedItemURLs() ?? []
-        let hasArchives = items.contains { Self.isArchive($0) }
-
-        // Always show Compress
-        let compressItem = NSMenuItem(
-            title: "Compress with ZipOrZoom",
-            action: #selector(compressAction(_:)),
-            keyEquivalent: ""
-        )
-        compressItem.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: nil)
-        menu.addItem(compressItem)
-
-        // Show Extract and Test only for archive files
-        if hasArchives {
-            let extractItem = NSMenuItem(
-                title: "Extract with ZipOrZoom",
-                action: #selector(extractAction(_:)),
-                keyEquivalent: ""
-            )
-            extractItem.image = NSImage(systemSymbolName: "arrow.down.to.line", accessibilityDescription: nil)
-            menu.addItem(extractItem)
-
-            let testItem = NSMenuItem(
-                title: "Test Integrity",
-                action: #selector(testAction(_:)),
-                keyEquivalent: ""
-            )
-            testItem.image = NSImage(systemSymbolName: "checkmark.shield", accessibilityDescription: nil)
-            menu.addItem(testItem)
+        menu.addItem(item("Compress with ZipOrZoom", #selector(compress(_:)), symbol: "archivebox"))
+        if selection.contains(where: { ArchiveNames.isArchive(($0 as NSString).lastPathComponent) }) {
+            menu.addItem(item("Extract Here with ZipOrZoom", #selector(extract(_:)), symbol: "arrow.down.doc"))
+            menu.addItem(item("Open in ZipOrZoom", #selector(open(_:)), symbol: "doc.zipper"))
         }
-
         return menu
     }
 
-    // MARK: - Actions
-
-    @objc func compressAction(_ sender: AnyObject?) {
-        guard let items = FIFinderSyncController.default().selectedItemURLs(),
-              let first = items.first else { return }
-        openZipOrZoom(action: "compress", path: first.path)
+    @objc func compress(_ sender: AnyObject?) {
+        handOff(.compress, paths: selectedPaths())
     }
 
-    @objc func extractAction(_ sender: AnyObject?) {
-        guard let items = FIFinderSyncController.default().selectedItemURLs(),
-              let first = items.first else { return }
-        openZipOrZoom(action: "extract", path: first.path)
+    @objc func extract(_ sender: AnyObject?) {
+        handOff(.extract, paths: selectedPaths().filter { ArchiveNames.isArchive(($0 as NSString).lastPathComponent) })
     }
 
-    @objc func testAction(_ sender: AnyObject?) {
-        guard let items = FIFinderSyncController.default().selectedItemURLs(),
-              let first = items.first else { return }
-        openZipOrZoom(action: "test", path: first.path)
+    @objc func open(_ sender: AnyObject?) {
+        handOff(.open, paths: selectedPaths().filter { ArchiveNames.isArchive(($0 as NSString).lastPathComponent) })
     }
 
-    // MARK: - Helpers
+    private func item(_ title: String, _ action: Selector, symbol: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        return item
+    }
 
-    private func openZipOrZoom(action: String, path: String) {
-        // Use URL scheme to communicate with the main app
-        var components = URLComponents()
-        components.scheme = "ziporzoom"
-        components.host = action
-        components.queryItems = [URLQueryItem(name: "path", value: path)]
+    private func selectedPaths() -> [String] {
+        (FIFinderSyncController.default().selectedItemURLs() ?? []).filter(\.isFileURL).map(\.path)
+    }
 
-        if let url = components.url {
+    private func handOff(_ action: HandOffURL.Action, paths: [String]) {
+        guard let url = HandOffURL.make(action, paths: paths) else { return }
+        // Contents/PlugIns/X.appex -> the ZipOrZoom.app that contains it, so the
+        // URL reaches this copy of the app rather than any other handler.
+        let app = Bundle.main.bundleURL
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        if app.pathExtension == "app" {
+            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                if error != nil { NSWorkspace.shared.open(url) }
+            }
+        } else {
             NSWorkspace.shared.open(url)
         }
-    }
-
-    private static func isArchive(_ url: URL) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        if archiveExtensions.contains(ext) { return true }
-        // Check compound extensions like .tar.gz
-        let name = url.lastPathComponent.lowercased()
-        let compounds = ["tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.br", "tar.lz4"]
-        return compounds.contains(where: { name.hasSuffix(".\($0)") })
     }
 }

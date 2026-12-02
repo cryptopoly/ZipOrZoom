@@ -33,6 +33,32 @@ mac:
   notarize: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  # Finder and Quick Look extensions (scripts/build-mac-extensions.sh). They go
+  # to Contents/PlugIns, which electron-builder's signer skips, so sign-mac.cjs
+  # signs them with their own sandbox entitlements before the app is signed.
+  sign: scripts/sign-mac.cjs
+  extraFiles:
+    - from: build/native/PlugIns
+      to: PlugIns
+  # Finder extension hand-off; see src/main/shellRequests.ts.
+  protocols:
+    - name: ZipOrZoom Finder Request
+      schemes:
+        - ziporzoom
+  # No system type for .zst, so the Quick Look extension could not claim it.
+  extendInfo:
+    UTExportedTypeDeclarations:
+      - UTTypeIdentifier: com.ziporzoom.zstd-archive
+        UTTypeDescription: Zstandard Archive
+        UTTypeConformsTo:
+          - public.data
+          - public.archive
+        UTTypeTagSpecification:
+          public.filename-extension:
+            - zst
+            - tzst
+          public.mime-type:
+            - application/zstd
   extraResources:
     - from: build/native/ziporzoom-default-handler-helper
       to: ziporzoom-default-handler-helper
