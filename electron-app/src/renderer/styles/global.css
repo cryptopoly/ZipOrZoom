@@ -1917,6 +1917,25 @@ tr.selected td {
   overflow-y: auto;
 }
 
+.dialog-warning {
+  color: var(--text-primary);
+  background: var(--warning-soft);
+  border-left: 3px solid var(--warning);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 13px;
+  margin-top: 8px;
+  word-break: break-word;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.dialog-warning-list {
+  margin: 4px 0 0 18px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
 /* Badges */
 .badge {
   display: inline-flex;

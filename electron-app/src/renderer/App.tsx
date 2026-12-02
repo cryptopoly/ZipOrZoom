@@ -69,7 +69,7 @@ export const App: React.FC = () => {
   const showRecompressionDialog = useArchive((s) => s.showRecompressionDialog);
   const showRepairDialog = useArchive((s) => s.showRepairDialog);
   const showUpdateDialog = useArchive((s) => s.showUpdateDialog);
-  const showPasswordPrompt = useArchive((s) => s.showPasswordPrompt);
+  const showPasswordPrompt = useArchive((s) => s.passwordPrompt !== null);
   const showKeyboardShortcuts = useArchive((s) => s.showKeyboardShortcuts);
 
   useEffect(() => {

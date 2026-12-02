@@ -1,3 +1,4 @@
+import { toErrorMessage } from '../../utils/appError';
 import React, { useState, useCallback } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { BatchItem } from '../../types';
@@ -67,7 +68,7 @@ export const BatchOperations: React.FC = () => {
       } catch (err: any) {
         setArchives((prev) =>
           prev.map((a, idx) =>
-            idx === i ? { ...a, status: 'error', message: err?.message } : a
+            idx === i ? { ...a, status: 'error', message: toErrorMessage(err, 'Failed') } : a
           )
         );
       }

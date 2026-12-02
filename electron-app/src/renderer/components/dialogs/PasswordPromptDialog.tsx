@@ -2,28 +2,20 @@ import React, { useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 
 export const PasswordPromptDialog: React.FC = () => {
-  const openArchive = useArchive((s) => s.openArchive);
-  const dismissPasswordPrompt = useArchive((s) => s.dismissPasswordPrompt);
-  const passwordPromptPath = useArchive((s) => s.passwordPromptPath);
-  const passwordPromptMessage = useArchive((s) => s.passwordPromptMessage);
+  const prompt = useArchive((s) => s.passwordPrompt);
+  const submitPassword = useArchive((s) => s.submitPassword);
+  const cancelPasswordPrompt = useArchive((s) => s.cancelPasswordPrompt);
 
   const [password, setPassword] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
-  const close = () => dismissPasswordPrompt();
+  if (!prompt) return null;
 
-  const handleSubmit = async () => {
-    if (!passwordPromptPath || !password) {
-      return;
-    }
+  const close = () => cancelPasswordPrompt();
 
-    setIsSubmitting(true);
-    try {
-      await openArchive(passwordPromptPath, password);
-      setPassword('');
-    } finally {
-      setIsSubmitting(false);
-    }
+  const handleSubmit = () => {
+    if (!password || prompt.busy) return;
+    submitPassword(password);
   };
 
   return (
@@ -31,45 +23,63 @@ export const PasswordPromptDialog: React.FC = () => {
       <div className="dialog" onClick={(event) => event.stopPropagation()}>
         <div className="dialog-header">
           <span>Archive Password</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+          <button className="close-btn" onClick={close}>{'✕'}</button>
         </div>
 
-        <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form
+          className="dialog-body"
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSubmit();
+          }}
+        >
           <p className="text-muted" style={{ margin: 0 }}>
-            {passwordPromptMessage || 'Enter the password for this archive.'}
+            This archive is password protected. Enter its password to continue.
           </p>
 
-          {passwordPromptPath && (
-            <div className="output-box" style={{ fontSize: 11 }}>
-              {passwordPromptPath}
-            </div>
-          )}
+          <div className="output-box" style={{ fontSize: 11 }}>
+            {prompt.path}
+          </div>
 
           <div className="form-group">
-            <span className="form-label">Password</span>
-            <input
-              type="password"
-              className="form-input"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  void handleSubmit();
-                }
-              }}
-              autoFocus
-            />
+            <label className="form-label" htmlFor="password-prompt-input">Password</label>
+            <div className="form-row">
+              <input
+                id="password-prompt-input"
+                type={showPassword ? 'text' : 'password'}
+                className="form-input flex-1"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                aria-invalid={prompt.error ? true : undefined}
+                aria-describedby={prompt.error ? 'password-prompt-error' : undefined}
+                autoComplete="off"
+                autoFocus
+              />
+              <button
+                type="button"
+                className="btn"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((value) => !value)}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
           </div>
-        </div>
+
+          {prompt.error && (
+            <div id="password-prompt-error" className="dialog-error" role="alert">{prompt.error}</div>
+          )}
+        </form>
 
         <div className="dialog-footer">
           <button className="btn" onClick={close}>Cancel</button>
           <button
             className="btn btn-primary"
-            onClick={() => void handleSubmit()}
-            disabled={!password || isSubmitting}
+            onClick={handleSubmit}
+            disabled={!password || prompt.busy}
           >
-            {isSubmitting ? 'Opening...' : 'Open Archive'}
+            {prompt.busy ? 'Checking...' : 'Unlock'}
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { toErrorMessage } from '../../utils/appError';
 import React, { useEffect, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { ArchiveVersion, DiffResult } from '../../types';
@@ -56,7 +57,7 @@ export const RecentArchives: React.FC = () => {
       setComparison(next);
     } catch (error) {
       setComparison(null);
-      setComparisonError(error instanceof Error ? error.message : 'Comparison failed');
+      setComparisonError(toErrorMessage(error, 'Comparison failed'));
     } finally {
       setIsComparing(false);
     }

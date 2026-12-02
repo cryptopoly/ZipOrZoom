@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import type { ArchiveItem, ArchiveInfo, SortField, SortDirection } from '../types';
+import { CodedError, ErrorCode, errorCode, skippedFiles, toErrorMessage } from '../utils/appError';
+
+export { toErrorMessage };
 
 export interface CreateDialogDraft {
   archiveName?: string;
@@ -23,12 +26,21 @@ export interface ConfirmRequest {
   resolve: (confirmed: boolean) => void;
 }
 
-/** Readable message from an IPC error (drops Electron's "Error invoking remote method" prefix). */
-export function toErrorMessage(err: unknown, fallback: string): string {
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  const cleaned = raw.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, '').trim();
-  return cleaned || fallback;
+export interface PasswordPromptState {
+  path: string;
+  /** Inline error, e.g. after a wrong password. */
+  error: string | null;
+  /** A submitted password is being tried. */
+  busy: boolean;
+  resolve: (password: string | null) => void;
 }
+
+export interface ExtractResult {
+  /** Existing files left alone because overwrite is off. */
+  skipped: string[];
+}
+
+export const PASSWORD_CANCELLED = 'passwordCancelled';
 
 interface ArchiveState {
   // Archive data
@@ -80,9 +92,7 @@ interface ArchiveState {
   splitSourcePath: string | null;
   sfxSourcePath: string | null;
   showUpdateDialog: boolean;
-  showPasswordPrompt: boolean;
-  passwordPromptPath: string | null;
-  passwordPromptMessage: string;
+  passwordPrompt: PasswordPromptState | null;
   showKeyboardShortcuts: boolean;
   createDialogDraft: CreateDialogDraft | null;
   confirmRequest: ConfirmRequest | null;
@@ -95,8 +105,8 @@ interface ArchiveState {
   goForward: () => void;
   goUp: () => void;
   navigateToPath: (path: string) => void;
-  extractAll: (destination: string) => Promise<void>;
-  extractSelected: (destination: string) => Promise<void>;
+  extractAll: (destination: string) => Promise<ExtractResult>;
+  extractSelected: (destination: string) => Promise<ExtractResult>;
   testArchive: () => Promise<{ success: boolean; output: string }>;
   deleteSelected: () => Promise<void>;
   selectItem: (id: string, multi?: boolean) => void;
@@ -113,7 +123,13 @@ interface ArchiveState {
   setPassword: (password: string | null) => void;
   openCreateDialogWithDraft: (draft?: CreateDialogDraft) => void;
   consumeCreateDialogDraft: () => CreateDialogDraft | null;
-  dismissPasswordPrompt: () => void;
+  /** Ask for a password; resolves null when cancelled. Reuses an open prompt. */
+  requestPassword: (path: string, error?: string | null) => Promise<string | null>;
+  submitPassword: (password: string) => void;
+  cancelPasswordPrompt: () => void;
+  closePasswordPrompt: () => void;
+  /** Run an archive call, prompting for a password while main says one is needed or wrong. */
+  withPassword: <T>(path: string, password: string | undefined, run: (password?: string) => Promise<T>) => Promise<{ result: T; password?: string }>;
   loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => void;
   setTheme: (theme: 'dark' | 'light') => Promise<void>;
   setDialog: (name: string, open: boolean) => void;
@@ -122,6 +138,31 @@ interface ArchiveState {
   setError: (error: string | null) => void;
   requestConfirm: (request: Omit<ConfirmRequest, 'resolve'>) => Promise<boolean>;
   resolveConfirm: (confirmed: boolean) => void;
+}
+
+async function runExtraction(
+  get: () => ArchiveState,
+  set: (partial: Partial<ArchiveState>) => void,
+  startMessage: string,
+  run: (password?: string) => Promise<void>
+): Promise<ExtractResult> {
+  const { archiveURL, password } = get();
+  set({ isLoading: true, statusMessage: startMessage });
+  try {
+    const { password: usedPassword } = await get().withPassword(archiveURL ?? '', password || undefined, run);
+    if (usedPassword) set({ password: usedPassword });
+    set({ isLoading: false, statusMessage: 'Extraction complete' });
+    return { skipped: [] };
+  } catch (err: unknown) {
+    const skipped = skippedFiles(err);
+    if (skipped) {
+      set({ isLoading: false, statusMessage: `Extraction complete, ${skipped.length} existing file(s) kept` });
+      return { skipped };
+    }
+    const message = toErrorMessage(err, 'Extraction failed');
+    set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
+    throw new Error(message);
+  }
 }
 
 function getDisplayedItems(
@@ -239,9 +280,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   splitSourcePath: null,
   sfxSourcePath: null,
   showUpdateDialog: false,
-  showPasswordPrompt: false,
-  passwordPromptPath: null,
-  passwordPromptMessage: '',
+  passwordPrompt: null,
   showKeyboardShortcuts: false,
   createDialogDraft: null,
   confirmRequest: null,
@@ -250,7 +289,9 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   openArchive: async (path: string, password?: string) => {
     set({ isLoading: true, error: null, statusMessage: 'Opening archive...' });
     try {
-      const result = await window.api.openArchive(path, password);
+      const { result, password: usedPassword } = await get().withPassword(path, password, (pw) =>
+        window.api.openArchive(path, pw)
+      );
       set({
         archiveURL: path,
         archiveInfo: result.info,
@@ -269,25 +310,19 @@ export const useArchive = create<ArchiveState>((set, get) => ({
         pathForwardStack: [],
         selectedItems: new Set(),
         isLoading: false,
-        password: password || null,
+        password: usedPassword || null,
         isFlatView: false,
-        showPasswordPrompt: false,
-        passwordPromptPath: null,
-        passwordPromptMessage: '',
         statusMessage: `Opened: ${path.split('/').pop()}`,
       });
     } catch (err: unknown) {
-      const message = toErrorMessage(err, 'Failed to open archive');
-      const looksPasswordRelated = /password/i.test(message);
+      if (errorCode(err) === PASSWORD_CANCELLED) {
+        set({ isLoading: false, statusMessage: 'Password required' });
+        return;
+      }
       set({
         isLoading: false,
-        error: message,
-        statusMessage: looksPasswordRelated ? 'Password required' : 'Error opening archive',
-        showPasswordPrompt: looksPasswordRelated,
-        passwordPromptPath: looksPasswordRelated ? path : null,
-        passwordPromptMessage: looksPasswordRelated
-          ? (password ? 'Incorrect password. Try again.' : 'This archive is password protected.')
-          : '',
+        error: toErrorMessage(err, 'Failed to open archive'),
+        statusMessage: 'Error opening archive',
       });
     }
   },
@@ -305,9 +340,6 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       error: null,
       searchQuery: '',
       isFlatView: false,
-      showPasswordPrompt: false,
-      passwordPromptPath: null,
-      passwordPromptMessage: '',
       statusMessage: 'Ready',
     });
   },
@@ -380,33 +412,23 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   },
 
   // Both extract actions rethrow so callers (ExtractDialog) can show the real error.
+  // Files skipped because overwrite is off are a warning, returned in the result.
   extractAll: async (destination: string) => {
-    const { archiveURL, password } = get();
+    const { archiveURL } = get();
     if (!archiveURL) throw new Error('No archive is open.');
-    set({ isLoading: true, statusMessage: 'Extracting all files...' });
-    try {
-      await window.api.extractAll(archiveURL, destination, password || undefined);
-      set({ isLoading: false, statusMessage: 'Extraction complete' });
-    } catch (err: unknown) {
-      const message = toErrorMessage(err, 'Extraction failed');
-      set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
-      throw new Error(message);
-    }
+    return runExtraction(get, set, 'Extracting all files...', (pw) =>
+      window.api.extractAll(archiveURL, destination, pw)
+    );
   },
 
   extractSelected: async (destination: string) => {
-    const { archiveURL, selectedItems, password } = get();
+    const { archiveURL, selectedItems } = get();
     if (!archiveURL) throw new Error('No archive is open.');
     if (selectedItems.size === 0) throw new Error('No items are selected.');
-    set({ isLoading: true, statusMessage: 'Extracting selected files...' });
-    try {
-      await window.api.extractSelected(archiveURL, Array.from(selectedItems), destination, password || undefined);
-      set({ isLoading: false, statusMessage: 'Extraction complete' });
-    } catch (err: unknown) {
-      const message = toErrorMessage(err, 'Extraction failed');
-      set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
-      throw new Error(message);
-    }
+    const items = Array.from(selectedItems);
+    return runExtraction(get, set, 'Extracting selected files...', (pw) =>
+      window.api.extractSelected(archiveURL, items, destination, pw)
+    );
   },
 
   testArchive: async () => {
@@ -414,15 +436,18 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     if (!archiveURL) return { success: false, output: 'No archive open' };
     set({ isLoading: true, statusMessage: 'Testing archive...' });
     try {
-      const result = await window.api.testArchive(archiveURL, password || undefined);
+      const { result, password: usedPassword } = await get().withPassword(archiveURL, password || undefined, (pw) =>
+        window.api.testArchive(archiveURL, pw)
+      );
+      if (usedPassword) set({ password: usedPassword });
       set({
         isLoading: false,
         statusMessage: result.success ? 'Archive test passed' : 'Archive test failed',
       });
       return { success: result.success, output: result.output };
-    } catch (err: any) {
+    } catch (err: unknown) {
       set({ isLoading: false, statusMessage: 'Test failed' });
-      return { success: false, output: err?.message || 'Test failed' };
+      return { success: false, output: toErrorMessage(err, 'Test failed') };
     }
   },
 
@@ -554,12 +579,50 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     return draft;
   },
 
-  dismissPasswordPrompt: () => {
-    set({
-      showPasswordPrompt: false,
-      passwordPromptPath: null,
-      passwordPromptMessage: '',
+  requestPassword: (path: string, error?: string | null) => {
+    return new Promise<string | null>((resolve) => {
+      const previous = get().passwordPrompt;
+      if (previous && previous.path !== path) previous.resolve(null);
+      set({ passwordPrompt: { path, error: error ?? null, busy: false, resolve } });
     });
+  },
+
+  submitPassword: (password: string) => {
+    const prompt = get().passwordPrompt;
+    if (!prompt || prompt.busy) return;
+    set({ passwordPrompt: { ...prompt, busy: true, error: null } });
+    prompt.resolve(password);
+  },
+
+  cancelPasswordPrompt: () => {
+    const prompt = get().passwordPrompt;
+    set({ passwordPrompt: null });
+    prompt?.resolve(null);
+  },
+
+  closePasswordPrompt: () => {
+    if (get().passwordPrompt) set({ passwordPrompt: null });
+  },
+
+  withPassword: async (path, password, run) => {
+    let current = password;
+    try {
+      for (;;) {
+        try {
+          const result = await run(current);
+          return { result, password: current };
+        } catch (err: unknown) {
+          const code = errorCode(err);
+          if (code !== ErrorCode.PasswordRequired && code !== ErrorCode.IncorrectPassword) throw err;
+          const wrong = code === ErrorCode.IncorrectPassword || Boolean(current);
+          const next = await get().requestPassword(path, wrong ? 'Incorrect password. Try again.' : null);
+          if (next === null) throw new CodedError(PASSWORD_CANCELLED, 'A password is needed to continue.');
+          current = next;
+        }
+      }
+    } finally {
+      get().closePasswordPrompt();
+    }
   },
 
   loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => {

@@ -22,6 +22,7 @@ import { DefaultArchiveHandlerService } from './services/defaultArchiveHandlerSe
 import { findTool, runWithOperation } from './services/processRunner';
 import { isLaunchablePath, isTrustedAppUrl, type AppUrlConfig } from './security';
 import { registerUpdateHandlers } from './updateSupport';
+import { serializeIpcError } from './ipcErrors';
 import {
   detectFormat,
   FORMAT_DISPLAY_NAMES,
@@ -47,7 +48,12 @@ export function registerIpcHandlers(appUrls: AppUrlConfig): void {
       if (!isTrustedAppUrl(event.senderFrame?.url, appUrls)) {
         throw new Error(`Blocked IPC call to ${channel} from an untrusted sender.`);
       }
-      return listener(event, ...args);
+      // Typed errors keep their code across IPC (see ipcErrors.ts).
+      return Promise.resolve()
+        .then(() => listener(event, ...args))
+        .catch((error: unknown) => {
+          throw serializeIpcError(error);
+        });
     });
   };
 

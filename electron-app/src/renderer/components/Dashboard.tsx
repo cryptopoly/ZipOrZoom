@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive } from '../hooks/useArchive';
+import { skippedFiles, toErrorMessage } from '../utils/appError';
 import type { Preferences, WatchActivity, WatchRule } from '../types';
 import appIcon from '../assets/ziporzoom-mark.svg';
 import { ThemeToggle } from './ThemeToggle';
@@ -85,7 +86,7 @@ export const Dashboard: React.FC = () => {
       setQuickActionStatus(`Created ${basename(outputPath)}`);
       await openArchive(outputPath);
     } catch (error) {
-      setQuickActionStatus(error instanceof Error ? `Error: ${error.message}` : 'Error creating archive');
+      setQuickActionStatus(`Error: ${toErrorMessage(error, 'Could not create the archive')}`);
     } finally {
       setIsProcessing(false);
     }
@@ -99,17 +100,24 @@ export const Dashboard: React.FC = () => {
     setProcessingLabel('Extracting');
 
     try {
+      const { withPassword } = useArchive.getState();
+      let kept = 0;
       for (const archivePath of archivePaths) {
-        await window.api.extractAll(archivePath, dirname(archivePath));
+        try {
+          await withPassword(archivePath, undefined, (pw) => window.api.extractAll(archivePath, dirname(archivePath), pw));
+        } catch (error) {
+          const skipped = skippedFiles(error);
+          if (!skipped) throw error;
+          kept += skipped.length;
+        }
       }
 
-      setQuickActionStatus(
-        archivePaths.length === 1
-          ? `Extracted ${basename(archivePaths[0])}`
-          : `Extracted ${archivePaths.length} archives`
-      );
+      const done = archivePaths.length === 1
+        ? `Extracted ${basename(archivePaths[0])}`
+        : `Extracted ${archivePaths.length} archives`;
+      setQuickActionStatus(kept > 0 ? `${done}; kept ${kept} existing file${kept === 1 ? '' : 's'}` : done);
     } catch (error) {
-      setQuickActionStatus(error instanceof Error ? `Error: ${error.message}` : 'Error extracting archive');
+      setQuickActionStatus(`Error: ${toErrorMessage(error, 'Could not extract the archive')}`);
     } finally {
       setIsProcessing(false);
     }

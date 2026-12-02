@@ -17,6 +17,7 @@ export const ExtractDialog: React.FC = () => {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
+  const [skipped, setSkipped] = useState<string[]>([]);
 
   const handleSelectDestination = useCallback(async () => {
     const folder = await window.api.selectFolder();
@@ -31,10 +32,15 @@ export const ExtractDialog: React.FC = () => {
 
     setError('');
     setStatus('');
+    setSkipped([]);
     setProgress(0);
     const prefs = await window.api.getPreferences().catch(() => null);
     if (prefs?.overwriteExisting && prefs.confirmBeforeOverwrite) {
-      const confirmed = window.confirm('Overwrite existing files in the extraction destination?');
+      const confirmed = await useArchive.getState().requestConfirm({
+        title: 'Overwrite files?',
+        message: 'Files in the destination with the same names will be replaced.',
+        confirmLabel: 'Overwrite',
+      });
       if (!confirmed) {
         return;
       }
@@ -46,13 +52,12 @@ export const ExtractDialog: React.FC = () => {
 
     setIsExtracting(true);
     try {
-      if (mode === 'selected' && selectedItems.size > 0) {
-        await extractSelected(destination);
-      } else {
-        await extractAll(destination);
-      }
+      const result = mode === 'selected' && selectedItems.size > 0
+        ? await extractSelected(destination)
+        : await extractAll(destination);
       setProgress(100);
-      setStatus('Extraction complete!');
+      setSkipped(result.skipped);
+      setStatus(result.skipped.length > 0 ? 'Extraction complete, with files kept' : 'Extraction complete!');
     } catch (err: unknown) {
       setProgress(0);
       setStatus('');
@@ -136,6 +141,21 @@ export const ExtractDialog: React.FC = () => {
                   {status}
                 </span>
               )}
+            </div>
+          )}
+
+          {skipped.length > 0 && (
+            <div className="dialog-warning" role="status">
+              <div>
+                {skipped.length} file{skipped.length === 1 ? '' : 's'} already existed and{' '}
+                {skipped.length === 1 ? 'was' : 'were'} not overwritten:
+              </div>
+              <ul className="dialog-warning-list">
+                {skipped.slice(0, 20).map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+              {skipped.length > 20 && <div>and {skipped.length - 20} more</div>}
             </div>
           )}
 

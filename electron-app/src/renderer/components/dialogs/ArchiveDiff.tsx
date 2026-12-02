@@ -1,3 +1,4 @@
+import { toErrorMessage } from '../../utils/appError';
 import React, { useState, useCallback } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { DiffResult } from '../../types';
@@ -32,7 +33,7 @@ export const ArchiveDiff: React.FC = () => {
       const res = await window.api.diffArchives(leftPath, rightPath);
       setResult(res);
     } catch (err: any) {
-      setError(err?.message || 'Comparison failed');
+      setError(toErrorMessage(err, 'Comparison failed'));
     } finally {
       setIsComparing(false);
     }
