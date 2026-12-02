@@ -19,6 +19,27 @@ export interface RepairArchiveResult {
   output: string;
 }
 
+export interface BatchResult {
+  archivePath: string;
+  success: boolean;
+  message?: string;
+}
+
+/** Some archives in a batch failed; `results` has the outcome of every archive. */
+export class BatchOperationError extends Error {
+  readonly code = 'batchFailed';
+  constructor(operation: string, readonly results: BatchResult[]) {
+    const failed = results.filter((result) => !result.success);
+    const lines = failed.map((result) => `${path.basename(result.archivePath)}: ${firstLine(result.message)}`);
+    super(`Batch ${operation}: ${failed.length} of ${results.length} archive(s) failed.\n${lines.join('\n')}`);
+    this.name = 'BatchOperationError';
+  }
+}
+
+function firstLine(message?: string): string {
+  return (message ?? 'failed').split('\n').map((line) => line.trim()).find(Boolean) ?? 'failed';
+}
+
 const dragTempDirs = new Set<string>();
 /** Temp folder of the current preview; replaced (and deleted) by the next one. */
 let viewTempDir: string | null = null;
@@ -220,34 +241,58 @@ export const ArchiveWorkflowService = {
     await RarHandler.lockArchive(archivePath);
   },
 
+  /**
+   * Run `operation` on every archive, even after a failure. Resolves with
+   * one result per archive; when any failed, rejects with a
+   * BatchOperationError that carries all results and summarises them.
+   */
   async runBatchOperation(
     operation: 'test' | 'extract' | 'delete',
     archives: string[],
     destination?: string
-  ): Promise<void> {
+  ): Promise<BatchResult[]> {
+    const results: BatchResult[] = [];
+    const usedFolders = new Set<string>();
+
     for (const archivePath of archives) {
-      switch (operation) {
-        case 'test': {
-          const result = await ArchiveService.test(archivePath);
-          if (!result.success) {
-            throw new Error(result.output || 'Archive test failed.');
+      try {
+        switch (operation) {
+          case 'test': {
+            const result = await ArchiveService.test(archivePath);
+            results.push({
+              archivePath,
+              success: result.success,
+              message: result.success ? undefined : (result.output.trim() || 'Archive test failed.'),
+            });
+            continue;
           }
-          break;
+          case 'extract': {
+            // A shared destination gets one folder per archive so archives
+            // cannot overwrite each other's files.
+            const outputDir = destination
+              ? uniqueBatchFolder(destination, archivePath, usedFolders)
+              : defaultExtractDestination(archivePath);
+            await ArchiveService.extract(archivePath, {
+              destination: outputDir,
+              overwriteExisting: true,
+              preservePermissions: true,
+            });
+            break;
+          }
+          case 'delete':
+            fs.rmSync(archivePath, { force: true });
+            break;
         }
-        case 'extract': {
-          const outputDir = destination ?? defaultExtractDestination(archivePath);
-          await ArchiveService.extract(archivePath, {
-            destination: outputDir,
-            overwriteExisting: true,
-            preservePermissions: true,
-          });
-          break;
-        }
-        case 'delete':
-          fs.rmSync(archivePath, { force: true });
-          break;
+        results.push({ archivePath, success: true });
+      } catch (err) {
+        results.push({ archivePath, success: false, message: err instanceof Error ? err.message : String(err) });
       }
     }
+
+    if (results.some((result) => !result.success)) {
+      throw new BatchOperationError(operation, results);
+    }
+    return results;
   },
 
   getToolStatus(): Record<string, ToolStatusEntry> {
@@ -358,6 +403,17 @@ function stripArchiveExtension(fileName: string): string {
 function defaultExtractDestination(archivePath: string): string {
   const folderName = stripArchiveExtension(path.basename(archivePath));
   return path.join(path.dirname(archivePath), folderName);
+}
+
+/** `<destination>/<archive name>`, with `-2`, `-3`, ... when a batch reuses a name. */
+function uniqueBatchFolder(destination: string, archivePath: string, used: Set<string>): string {
+  const baseName = stripArchiveExtension(path.basename(archivePath)) || 'archive';
+  let candidate = baseName;
+  for (let counter = 2; used.has(candidate.toLowerCase()); counter += 1) {
+    candidate = `${baseName}-${counter}`;
+  }
+  used.add(candidate.toLowerCase());
+  return path.join(destination, candidate);
 }
 
 function samePath(left: string, right: string): boolean {
