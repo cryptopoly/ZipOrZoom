@@ -208,7 +208,8 @@ export async function listWithSevenZip(archivePath: string, options: SevenZipLis
   const tool = getToolPath();
   if (!tool) throw new Error('7zip not found. Install it via Homebrew: brew install 7zip');
 
-  const args: string[] = ['l', '-slt', '-ba', passwordSwitch(options.password)];
+  // UTF-8 output: on Windows 7-Zip otherwise prints names in the OEM code page.
+  const args: string[] = ['l', '-slt', '-ba', '-sccUTF-8', passwordSwitch(options.password)];
   if (options.type) args.push(`-t${options.type}`);
 
   let result;
@@ -232,7 +233,7 @@ export async function listWithSevenZip(archivePath: string, options: SevenZipLis
     throw new Error(formatProcessFailure('Failed to list archive contents', result));
   }
 
-  return parseTechnicalListing(result.stdout, options.stripDotSlash ?? false);
+  return parseTechnicalListing(result.stdout, options.stripDotSlash ?? false, process.platform === 'win32');
 }
 
 /** Unix mode string (e.g. `rw-r--r--`) from a 7-Zip `Attributes` value. */
@@ -241,7 +242,11 @@ function unixPermissions(attributes: string): string | undefined {
   return match?.[1];
 }
 
-export function parseTechnicalListing(output: string, stripDotSlash = false): ArchiveItem[] {
+/**
+ * `windowsSeparators`: 7-Zip on Windows prints entry paths with `\`, which
+ * cannot be part of a Windows file name, so it is mapped back to `/`.
+ */
+export function parseTechnicalListing(output: string, stripDotSlash = false, windowsSeparators = false): ArchiveItem[] {
   // `l -slt` prints an archive header block and a `----------` line before
   // the entries; `-ba` omits both. Each entry is a block of `Key = value`
   // lines separated by blank lines. Values are kept verbatim (never trimmed).
@@ -263,6 +268,7 @@ export function parseTechnicalListing(output: string, stripDotSlash = false): Ar
 
     let itemPath = fields.get('Path');
     if (itemPath === undefined) continue;
+    if (windowsSeparators) itemPath = itemPath.replace(/\\/g, '/');
     if (stripDotSlash) {
       while (itemPath.startsWith('./')) itemPath = itemPath.slice(2);
     }
