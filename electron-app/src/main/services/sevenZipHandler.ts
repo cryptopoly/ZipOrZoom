@@ -4,7 +4,7 @@ import type {
   ArchiveItem, ExtractOptions, CreateArchiveOptions, FileHashResult,
 } from './types';
 import { resolveArchiveSourceContext } from './archiveSourceContext';
-import { formatProcessFailure } from './processError';
+import { formatProcessFailure, PasswordRequiredError, IncorrectPasswordError } from './processError';
 
 function getToolPath(): string | null {
   if (process.platform === 'win32') {
@@ -28,17 +28,12 @@ export const SevenZipHandler = {
     if (!tool) throw new Error('7zip not found. Install it via Homebrew: brew install 7zip');
 
     const args: string[] = ['l', '-slt'];
-    if (password) args.push(`-p${password}`);
+    args.push(passwordSwitch(password));
     args.push(archivePath);
 
     const result = await run(tool, args);
 
-    if (result.stderr.includes('Wrong password') || result.stdout.includes('Wrong password')) {
-      throw new Error('Incorrect password');
-    }
-    if (result.stderr.includes('Cannot open encrypted')) {
-      throw new Error('This archive is password protected');
-    }
+    throwIfPasswordProblem(result, password);
     if (!result.succeeded) {
       throw new Error(`Failed to list archive contents: ${result.stderr}`);
     }
@@ -56,7 +51,7 @@ export const SevenZipHandler = {
 
     const args: string[] = ['x'];
     if (options.overwriteExisting) args.push('-aoa');
-    if (options.password) args.push(`-p${options.password}`);
+    args.push(passwordSwitch(options.password));
     args.push(`-o${options.destination}`);
     args.push(archivePath);
 
@@ -67,9 +62,7 @@ export const SevenZipHandler = {
     fs.mkdirSync(options.destination, { recursive: true });
 
     const result = await run(tool, args);
-    if (result.stderr.includes('Wrong password')) {
-      throw new Error('Incorrect password');
-    }
+    throwIfPasswordProblem(result, options.password);
     if (!result.succeeded) {
       throw new Error(`Extraction failed: ${result.stderr}${result.stdout}`);
     }
@@ -153,7 +146,7 @@ export const SevenZipHandler = {
     if (!tool) throw new Error('7zip not found. Install it via Homebrew: brew install 7zip');
 
     const args: string[] = ['t'];
-    if (password) args.push(`-p${password}`);
+    args.push(passwordSwitch(password));
     args.push(archivePath);
 
     const result = await run(tool, args);
@@ -188,10 +181,32 @@ export const SevenZipHandler = {
 //  Parsing helpers
 // ──────────────────────────────────────────────────────────
 
+/**
+ * Always pass -p so 7-Zip never prompts: an empty `-p` means "no password"
+ * and makes encrypted archives fail fast instead of waiting on stdin.
+ */
+function passwordSwitch(password?: string): string {
+  return `-p${password ?? ''}`;
+}
+
+function throwIfPasswordProblem(
+  result: { stdout: string; stderr: string },
+  password?: string
+): void {
+  const output = `${result.stdout}\n${result.stderr}`;
+  if (/Wrong password|Cannot open encrypted archive|Data Error in encrypted file/.test(output)) {
+    throw password ? new IncorrectPasswordError() : new PasswordRequiredError();
+  }
+}
+
 function parseTechnicalListing(output: string): ArchiveItem[] {
-  // 7z l -slt outputs blocks separated by blank lines
+  // 7z l -slt prints an archive header block, a `----------` line, then one
+  // block per entry separated by blank lines. Only parse the entry blocks.
   const items: ArchiveItem[] = [];
-  const blocks = output.split('\n\n');
+  const normalized = output.replace(/\r\n/g, '\n');
+  const separator = normalized.search(/^-{10}$/m);
+  if (separator === -1) return items;
+  const blocks = normalized.slice(separator).replace(/^-+\n/, '').split('\n\n');
 
   for (const block of blocks) {
     let itemPath: string | undefined;
@@ -206,8 +221,10 @@ function parseTechnicalListing(output: string): ArchiveItem[] {
       const trimmed = line.trim();
       if (trimmed.startsWith('Path = ')) {
         itemPath = trimmed.slice(7);
+      } else if (trimmed.startsWith('Attributes = ')) {
+        isDir = isDir || trimmed.slice(13).startsWith('D');
       } else if (trimmed.startsWith('Folder = ')) {
-        isDir = trimmed.endsWith('+');
+        isDir = isDir || trimmed.endsWith('+');
       } else if (trimmed.startsWith('Size = ')) {
         size = parseInt(trimmed.slice(7), 10) || 0;
       } else if (trimmed.startsWith('Packed Size = ')) {
