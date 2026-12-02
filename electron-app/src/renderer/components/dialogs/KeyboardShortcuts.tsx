@@ -1,5 +1,6 @@
 import React from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 const sections = [
   {
@@ -53,29 +54,22 @@ export const KeyboardShortcuts: React.FC = () => {
   const close = () => setDialog('keyboardShortcuts', false);
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog dialog-wide" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Keyboard Shortcuts</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
-        </div>
-
-        <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 18, maxHeight: 520, overflowY: 'auto' }}>
-          {sections.map((section) => (
-            <section key={section.title}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{section.title}</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                {section.shortcuts.map(([label, keys]) => (
-                  <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12 }}>
-                    <span>{label}</span>
-                    <span className="help-guide-shortcut">{keys}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
+    <Dialog title="Keyboard Shortcuts" onClose={close} className="dialog-wide">
+      <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 18, maxHeight: 520, overflowY: 'auto' }}>
+        {sections.map((section) => (
+          <section key={section.title}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{section.title}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+              {section.shortcuts.map(([label, keys]) => (
+                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12 }}>
+                  <span>{label}</span>
+                  <span className="help-guide-shortcut">{keys}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
-    </div>
+    </Dialog>
   );
 };

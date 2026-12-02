@@ -1,5 +1,6 @@
 import React from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 export const ArchiveComment: React.FC = () => {
   const archiveInfo = useArchive((s) => s.archiveInfo);
@@ -15,31 +16,24 @@ export const ArchiveComment: React.FC = () => {
   const comment = archiveInfo.comment ?? '';
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog archive-comment-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Archive Comment</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
-        </div>
-
-        <div className="dialog-body">
-          <div className="archive-comment-name">{archiveName}</div>
-          <textarea
-            className="archive-comment-editor"
-            value={comment}
-            readOnly
-            spellCheck={false}
-          />
-          {!comment && (
-            <div className="text-muted mt-12">No comment embedded in this archive.</div>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-        </div>
+    <Dialog title="Archive Comment" onClose={close} className="archive-comment-dialog">
+      <div className="dialog-body">
+        <div className="archive-comment-name">{archiveName}</div>
+        <textarea
+          className="archive-comment-editor"
+          value={comment}
+          readOnly
+          spellCheck={false}
+        />
+        {!comment && (
+          <div className="text-muted mt-12">No comment embedded in this archive.</div>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+      </div>
+    </Dialog>
   );
 };
 

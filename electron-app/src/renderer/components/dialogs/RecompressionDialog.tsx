@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 type RecompressionFormat = 'zip' | 'tar.gz' | 'tar.bz2' | 'tar.xz' | '7z' | 'rar';
 
@@ -61,96 +62,89 @@ export const RecompressionDialog: React.FC = () => {
   const close = () => setDialog('recompressionDialog', false);
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog recompression-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Recompress Archive</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+    <Dialog title="Recompress Archive" onClose={close} className="recompression-dialog">
+      <div className="dialog-body">
+        <div className="form-group">
+          <label className="form-label" htmlFor="recompression-source-archive">Source Archive</label>
+          <div className="form-row">
+            <input id="recompression-source-archive"
+              type="text"
+              className="form-input flex-1"
+              value={selectedPath}
+              readOnly
+              placeholder="Choose an archive to recompress..."
+            />
+            <button className="btn" onClick={() => void handleBrowse()}>Browse</button>
+          </div>
         </div>
 
-        <div className="dialog-body">
+        <div className="create-archive-grid">
           <div className="form-group">
-            <span className="form-label">Source Archive</span>
-            <div className="form-row">
-              <input
-                type="text"
-                className="form-input flex-1"
-                value={selectedPath}
-                readOnly
-                placeholder="Choose an archive to recompress..."
-              />
-              <button className="btn" onClick={() => void handleBrowse()}>Browse</button>
-            </div>
+            <label className="form-label" htmlFor="recompression-convert-to">Convert To</label>
+            <select id="recompression-convert-to"
+              className="form-input"
+              value={format}
+              onChange={(event) => setFormat(event.target.value as RecompressionFormat)}
+            >
+              {FORMATS.map((entry) => (
+                <option key={entry.value} value={entry.value}>{entry.label}</option>
+              ))}
+            </select>
           </div>
 
-          <div className="create-archive-grid">
-            <div className="form-group">
-              <span className="form-label">Convert To</span>
-              <select
-                className="form-input"
-                value={format}
-                onChange={(event) => setFormat(event.target.value as RecompressionFormat)}
-              >
-                {FORMATS.map((entry) => (
-                  <option key={entry.value} value={entry.value}>{entry.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-group">
-              <span className="form-label">Compression Level: {level}</span>
-              <input
-                type="range"
-                min={0}
-                max={9}
-                value={level}
-                onChange={(event) => setLevel(Number(event.target.value))}
-              />
-              <div className="create-archive-scale">
-                <span>Store (0)</span>
-                <span>Max (9)</span>
-              </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="recompression-compression-level">Compression Level: {level}</label>
+            <input id="recompression-compression-level"
+              type="range"
+              min={0}
+              max={9}
+              value={level}
+              onChange={(event) => setLevel(Number(event.target.value))}
+            />
+            <div className="create-archive-scale">
+              <span>Store (0)</span>
+              <span>Max (9)</span>
             </div>
           </div>
-
-          <div className="recompression-note">
-            Extracts the source archive to a temporary folder, then rebuilds it in the selected target format.
-          </div>
-
-          {isRunning && (
-            <div className="benchmark-running">Recompressing...</div>
-          )}
-
-          {outputPath && (
-            <div className="recompression-result">
-              <div className="recompression-result-title">Created {basename(outputPath)}</div>
-              <div className="recompression-result-path">{outputPath}</div>
-              <div className="recompression-result-actions">
-                <button className="btn btn-small" onClick={() => void openArchive(outputPath)}>
-                  Open Result
-                </button>
-                <button className="btn btn-small" onClick={() => window.api.showItemInFolder(outputPath)}>
-                  Reveal
-                </button>
-              </div>
-            </div>
-          )}
-
-          {error && <div className="create-error">{error}</div>}
         </div>
 
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-          <button
-            className="btn btn-primary"
-            onClick={() => void handleRecompress()}
-            disabled={isRunning || !selectedPath}
-          >
-            {isRunning ? 'Recompressing...' : 'Recompress'}
-          </button>
+        <div className="recompression-note">
+          Extracts the source archive to a temporary folder, then rebuilds it in the selected target format.
         </div>
+
+        {isRunning && (
+          <div className="benchmark-running">Recompressing...</div>
+        )}
+
+        {outputPath && (
+          <div className="recompression-result">
+            <div className="recompression-result-title">Created {basename(outputPath)}</div>
+            <div className="recompression-result-path">{outputPath}</div>
+            <div className="recompression-result-actions">
+              <button className="btn btn-small" onClick={() => void openArchive(outputPath)}>
+                Open Result
+              </button>
+              <button className="btn btn-small" onClick={() => window.api.showItemInFolder(outputPath)}>
+                Reveal
+              </button>
+            </div>
+          </div>
+        )}
+
+        {error && <div className="create-error">{error}</div>}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+        <button
+          className="btn btn-primary"
+          onClick={() => void handleRecompress()}
+          disabled={isRunning || !selectedPath}
+        >
+          {isRunning ? 'Recompressing...' : 'Recompress'}
+        </button>
+      </div>
+    </Dialog>
   );
 };
 

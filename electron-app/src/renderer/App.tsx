@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { useArchive, type CreateDialogDraft } from './hooks/useArchive';
+import { useArchive, toErrorMessage, type CreateDialogDraft } from './hooks/useArchive';
 import { Toolbar } from './components/Toolbar';
 import { AddressBar } from './components/AddressBar';
 import { FileList } from './components/FileList';
@@ -160,17 +160,21 @@ export const App: React.FC = () => {
           if (archiveInfo?.format.toLowerCase() !== 'rar') {
             break;
           }
-          if (!window.confirm('Locking a RAR archive is irreversible. Continue?')) {
-            break;
-          }
-          void window.api.lockArchive(archiveInfo.path)
-            .then(async () => {
+          void (async () => {
+            const confirmed = await useArchive.getState().requestConfirm({
+              title: 'Lock archive',
+              message: 'A locked RAR archive can never be changed again. This cannot be undone.',
+              confirmLabel: 'Lock archive',
+            });
+            if (!confirmed) return;
+            try {
+              await window.api.lockArchive(archiveInfo.path);
               await refreshArchive();
               setStatusMessage('Archive locked');
-            })
-            .catch((error) => {
-              window.alert(error instanceof Error ? error.message : 'Failed to lock archive.');
-            });
+            } catch (error) {
+              useArchive.getState().setError(toErrorMessage(error, 'Failed to lock archive.'));
+            }
+          })();
           break;
         case 'split':
           openSplitDialog(archiveURL ?? undefined);

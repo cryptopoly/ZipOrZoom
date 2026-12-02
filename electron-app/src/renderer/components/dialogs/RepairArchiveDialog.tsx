@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { RepairArchiveResult } from '../../types';
+import { Dialog } from '../Dialog';
 
 export const RepairArchiveDialog: React.FC = () => {
   const archiveURL = useArchive((s) => s.archiveURL);
@@ -42,62 +43,55 @@ export const RepairArchiveDialog: React.FC = () => {
   };
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog repair-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Repair Archive</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+    <Dialog title="Repair Archive" onClose={close} className="repair-dialog">
+      <div className="dialog-body">
+        <div className="recompression-note">
+          ZIP repair creates a repaired copy beside the source archive. The original archive is left unchanged.
         </div>
 
-        <div className="dialog-body">
-          <div className="recompression-note">
-            ZIP repair creates a repaired copy beside the source archive. The original archive is left unchanged.
-          </div>
+        <div className="form-group">
+          <span className="form-label">Source Archive</span>
+          <div className="output-box">{sourcePath || 'No archive selected.'}</div>
+        </div>
 
-          <div className="form-group">
-            <span className="form-label">Source Archive</span>
-            <div className="output-box">{sourcePath || 'No archive selected.'}</div>
-          </div>
+        {sourcePath && !canRepair && (
+          <div className="create-error">Repair is currently supported for ZIP archives only.</div>
+        )}
 
-          {sourcePath && !canRepair && (
-            <div className="create-error">Repair is currently supported for ZIP archives only.</div>
-          )}
+        {error && (
+          <div className="create-error">{error}</div>
+        )}
 
-          {error && (
-            <div className="create-error">{error}</div>
-          )}
-
-          {result && (
-            <div className="repair-result">
-              <div className="recompression-result-title">Repair Complete</div>
-              <div className="recompression-result-path">{result.outputPath}</div>
-              {result.output && (
-                <div className="output-box">{result.output}</div>
-              )}
-              <div className="recompression-result-actions mt-12">
-                <button className="btn btn-small" onClick={() => void openArchive(result.outputPath)}>
-                  Open Repaired Archive
-                </button>
-                <button className="btn btn-small" onClick={() => window.api.showItemInFolder(result.outputPath)}>
-                  Show in Folder
-                </button>
-              </div>
+        {result && (
+          <div className="repair-result">
+            <div className="recompression-result-title">Repair Complete</div>
+            <div className="recompression-result-path">{result.outputPath}</div>
+            {result.output && (
+              <div className="output-box">{result.output}</div>
+            )}
+            <div className="recompression-result-actions mt-12">
+              <button className="btn btn-small" onClick={() => void openArchive(result.outputPath)}>
+                Open Repaired Archive
+              </button>
+              <button className="btn btn-small" onClick={() => window.api.showItemInFolder(result.outputPath)}>
+                Show in Folder
+              </button>
             </div>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-          <button
-            className="btn btn-primary"
-            onClick={() => void handleRepair()}
-            disabled={isRepairing || !sourcePath || !canRepair}
-          >
-            {isRepairing ? 'Repairing...' : 'Repair Archive'}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+        <button
+          className="btn btn-primary"
+          onClick={() => void handleRepair()}
+          disabled={isRepairing || !sourcePath || !canRepair}
+        >
+          {isRepairing ? 'Repairing...' : 'Repair Archive'}
+        </button>
+      </div>
+    </Dialog>
   );
 };
 

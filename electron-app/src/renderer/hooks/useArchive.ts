@@ -23,6 +23,8 @@ export interface ConfirmRequest {
   title: string;
   message: string;
   confirmLabel: string;
+  /** Red confirm button (default). False for a neutral choice. */
+  destructive?: boolean;
   resolve: (confirmed: boolean) => void;
 }
 

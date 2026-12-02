@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 type GuideItem = {
   title: string;
@@ -146,65 +147,58 @@ export const HelpGuide: React.FC = () => {
   const close = () => setDialog('helpGuide', false);
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog dialog-wide help-guide-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>How to use ZipOrZoom</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+    <Dialog title="How to use ZipOrZoom" onClose={close} className="dialog-wide help-guide-dialog">
+      <div className="dialog-body help-guide-body">
+        <div className="help-guide-intro">
+          <h2>Cross-platform archive manager</h2>
+          <p>Compress, extract, inspect, compare, repair, and automate archive workflows from one window.</p>
         </div>
 
-        <div className="dialog-body help-guide-body">
-          <div className="help-guide-intro">
-            <h2>Cross-platform archive manager</h2>
-            <p>Compress, extract, inspect, compare, repair, and automate archive workflows from one window.</p>
-          </div>
+        <div className="help-guide-search">
+          <input
+            type="text"
+            className="form-input"
+            placeholder="Search features, shortcuts, tools..."
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+          />
+        </div>
 
-          <div className="help-guide-search">
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Search features, shortcuts, tools..."
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-            />
+        <div className="help-guide-highlights">
+          <div className="help-guide-card">
+            <span className="help-guide-card-label is-green">START HERE</span>
+            <p>Open an archive, create a new one, or use the smart dashboard drop zone to compress files and folders or extract existing archives immediately.</p>
           </div>
+          <div className="help-guide-card">
+            <span className="help-guide-card-label is-orange">GOOD TO KNOW</span>
+            <p>Most actions are available from both the toolbar and the menu bar, and the packaged macOS Electron build can also register ZipOrZoom as the default archive app.</p>
+          </div>
+        </div>
 
-          <div className="help-guide-highlights">
-            <div className="help-guide-card">
-              <span className="help-guide-card-label is-green">START HERE</span>
-              <p>Open an archive, create a new one, or use the smart dashboard drop zone to compress files and folders or extract existing archives immediately.</p>
+        {filteredSections.map((section) => (
+          <section key={section.title} className="help-guide-section">
+            <div className="help-guide-section-title">
+              <span>{section.icon}</span>
+              <span>{section.title}</span>
             </div>
-            <div className="help-guide-card">
-              <span className="help-guide-card-label is-orange">GOOD TO KNOW</span>
-              <p>Most actions are available from both the toolbar and the menu bar, and the packaged macOS Electron build can also register ZipOrZoom as the default archive app.</p>
-            </div>
-          </div>
-
-          {filteredSections.map((section) => (
-            <section key={section.title} className="help-guide-section">
-              <div className="help-guide-section-title">
-                <span>{section.icon}</span>
-                <span>{section.title}</span>
-              </div>
-              <div className="help-guide-items">
-                {section.items.map((item) => (
-                  <div key={item.title} className="help-guide-item">
-                    <div className="help-guide-item-title">{item.title}</div>
-                    <div className="help-guide-item-body">
-                      <p>{item.description}</p>
-                      {item.shortcut && <span className="help-guide-shortcut">{item.shortcut}</span>}
-                    </div>
+            <div className="help-guide-items">
+              {section.items.map((item) => (
+                <div key={item.title} className="help-guide-item">
+                  <div className="help-guide-item-title">{item.title}</div>
+                  <div className="help-guide-item-body">
+                    <p>{item.description}</p>
+                    {item.shortcut && <span className="help-guide-shortcut">{item.shortcut}</span>}
                   </div>
-                ))}
-              </div>
-            </section>
-          ))}
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
 
-          {filteredSections.length === 0 && (
-            <div className="help-guide-empty">No results for “{searchText}”.</div>
-          )}
-        </div>
+        {filteredSections.length === 0 && (
+          <div className="help-guide-empty">No results for “{searchText}”.</div>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 };

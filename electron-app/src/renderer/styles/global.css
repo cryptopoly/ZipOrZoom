@@ -190,6 +190,12 @@ body {
   background: var(--bg-primary);
 }
 
+/* Keyboard focus ring for every control */
+:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: 2px;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -1060,8 +1066,8 @@ tr.selected td {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 8px 32px var(--shadow);
-  min-width: 400px;
-  max-width: 700px;
+  min-width: min(400px, calc(100vw - 32px));
+  max-width: min(700px, calc(100vw - 32px));
   max-height: 80vh;
   display: flex;
   flex-direction: column;
@@ -1069,8 +1075,8 @@ tr.selected td {
 }
 
 .dialog-wide {
-  min-width: 600px;
-  max-width: 900px;
+  min-width: min(600px, calc(100vw - 32px));
+  max-width: min(900px, calc(100vw - 32px));
 }
 
 .dialog-header {
@@ -1100,6 +1106,16 @@ tr.selected td {
 .dialog-header .close-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.dialog-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.dialog:focus {
+  outline: none;
 }
 
 .dialog-body {

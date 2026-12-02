@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 export const SfxDialog: React.FC = () => {
   const archiveURL = useArchive((s) => s.archiveURL);
@@ -52,70 +53,63 @@ export const SfxDialog: React.FC = () => {
   };
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog sfx-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Create SFX Archive</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
-        </div>
+    <Dialog title="Create SFX Archive" onClose={close} className="sfx-dialog">
+      <div className="dialog-body">
+        <div className="sfx-source">{basename(sourcePath) || 'No archive selected.'}</div>
 
-        <div className="dialog-body">
-          <div className="sfx-source">{basename(sourcePath) || 'No archive selected.'}</div>
+        {!isZip && sourcePath && (
+          <div className="create-error">SFX creation is only supported for ZIP archives.</div>
+        )}
 
-          {!isZip && sourcePath && (
-            <div className="create-error">SFX creation is only supported for ZIP archives.</div>
-          )}
-
-          {!isWindows && (
-            <div className="form-group">
-              <span className="form-label">Title</span>
-              <input
-                type="text"
-                className="form-input"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Self-Extracting Archive"
-              />
-            </div>
-          )}
-
-          <div className="text-muted">
-            {isWindows
-              ? 'This creates a self-extracting `.exe` for Windows. ZipOrZoom uses 7-Zip locally to build the executable.'
-              : 'This creates a self-extracting `.sh` archive for macOS and Linux systems with `unzip` installed.'}
+        {!isWindows && (
+          <div className="form-group">
+            <label className="form-label" htmlFor="sfx-title">Title</label>
+            <input id="sfx-title"
+              type="text"
+              className="form-input"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Self-Extracting Archive"
+            />
           </div>
+        )}
 
-          {isWindows && !hasSevenZip && (
-            <div className="create-error mt-12">7-Zip is required to build a Windows .exe SFX archive.</div>
-          )}
+        <div className="text-muted">
+          {isWindows
+            ? 'This creates a self-extracting `.exe` for Windows. ZipOrZoom uses 7-Zip locally to build the executable.'
+            : 'This creates a self-extracting `.sh` archive for macOS and Linux systems with `unzip` installed.'}
+        </div>
 
-          {error && <div className="create-error mt-12">{error}</div>}
+        {isWindows && !hasSevenZip && (
+          <div className="create-error mt-12">7-Zip is required to build a Windows .exe SFX archive.</div>
+        )}
 
-          {resultPath && (
-            <div className="sfx-result mt-12">
-              <div className="recompression-result-title">SFX Created</div>
-              <div className="recompression-result-path">{resultPath}</div>
-              <div className="recompression-result-actions">
-                <button className="btn btn-small" onClick={() => window.api.showItemInFolder(resultPath)}>
-                  Show in Folder
-                </button>
-              </div>
+        {error && <div className="create-error mt-12">{error}</div>}
+
+        {resultPath && (
+          <div className="sfx-result mt-12">
+            <div className="recompression-result-title">SFX Created</div>
+            <div className="recompression-result-path">{resultPath}</div>
+            <div className="recompression-result-actions">
+              <button className="btn btn-small" onClick={() => window.api.showItemInFolder(resultPath)}>
+                Show in Folder
+              </button>
             </div>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-          <button
-            className="btn btn-primary"
-            onClick={() => void handleCreate()}
-            disabled={isCreating || !sourcePath || !isZip || (isWindows && !hasSevenZip)}
-          >
-            {isCreating ? `Creating ${outputExtension}...` : `Create ${outputExtension}`}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+        <button
+          className="btn btn-primary"
+          onClick={() => void handleCreate()}
+          disabled={isCreating || !sourcePath || !isZip || (isWindows && !hasSevenZip)}
+        >
+          {isCreating ? `Creating ${outputExtension}...` : `Create ${outputExtension}`}
+        </button>
+      </div>
+    </Dialog>
   );
 };
 

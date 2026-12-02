@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { HealthEntry } from '../../types';
+import { Dialog } from '../Dialog';
 
 export const HealthDashboard: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
@@ -62,106 +63,99 @@ export const HealthDashboard: React.FC = () => {
   const uncheckedCount = entries.filter((entry) => entry.status === 'unchecked').length;
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog dialog-wide health-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Archive Health Dashboard</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
-        </div>
-
-        <div className="dialog-body">
-          {isLoading ? (
-            <div className="benchmark-empty">Loading health checks...</div>
-          ) : (
-            <>
-              <div className="health-summary">
-                <div className="health-counts">
-                  <span>{'\u2705'} {okCount} OK</span>
-                  <span>{'\u274C'} {failCount} Failed</span>
-                  <span>{'\u2754'} {uncheckedCount} Unchecked</span>
-                </div>
-                <div className="health-toolbar">
-                  <button className="btn btn-small" onClick={() => void handleAddArchives()}>
-                    + Add Archive
-                  </button>
-                  <button
-                    className="btn btn-primary btn-small"
-                    onClick={() => void handleCheckAll()}
-                    disabled={isChecking || entries.length === 0}
-                  >
-                    {isChecking ? 'Checking...' : 'Check All'}
-                  </button>
-                </div>
+    <Dialog title="Archive Health Dashboard" onClose={close} className="dialog-wide health-dialog">
+      <div className="dialog-body">
+        {isLoading ? (
+          <div className="benchmark-empty">Loading health checks...</div>
+        ) : (
+          <>
+            <div className="health-summary">
+              <div className="health-counts">
+                <span>{'\u2705'} {okCount} OK</span>
+                <span>{'\u274C'} {failCount} Failed</span>
+                <span>{'\u2754'} {uncheckedCount} Unchecked</span>
               </div>
+              <div className="health-toolbar">
+                <button className="btn btn-small" onClick={() => void handleAddArchives()}>
+                  + Add Archive
+                </button>
+                <button
+                  className="btn btn-primary btn-small"
+                  onClick={() => void handleCheckAll()}
+                  disabled={isChecking || entries.length === 0}
+                >
+                  {isChecking ? 'Checking...' : 'Check All'}
+                </button>
+              </div>
+            </div>
 
-              {entries.length === 0 ? (
-                <div className="benchmark-empty">No archives monitored yet.</div>
-              ) : (
-                <div className="health-list">
-                  {entries.map((entry) => (
-                    <div key={entry.path} className="health-row">
-                      <div className="health-icon">{statusIcon(entry.status)}</div>
-                      <div className="health-main">
-                        <div className="health-name">{entry.name}</div>
-                        <div className="health-meta">
-                          <span>{entry.lastChecked ? `Last checked ${formatDate(entry.lastChecked)}` : 'Never checked'}</span>
-                          {entry.message && <span>{entry.message}</span>}
-                        </div>
-                      </div>
-                      <label className="health-toggle">
-                        <input
-                          type="checkbox"
-                          checked={entry.enabled}
-                          onChange={(event) => void handleToggle(entry.path, event.target.checked)}
-                        />
-                        <span>Enabled</span>
-                      </label>
-                      <div className="health-actions">
-                        <button className="btn btn-small" onClick={() => void handleCheckOne(entry.path)}>
-                          Check
-                        </button>
-                        {entry.status === 'failed' && isRepairableArchive(entry.path) && (
-                          <button
-                            className="btn btn-small"
-                            onClick={() => {
-                              close();
-                              openRepairDialog(entry.path);
-                            }}
-                          >
-                            Repair
-                          </button>
-                        )}
-                        {entry.status === 'failed' && (
-                          <button
-                            className="btn btn-small"
-                            onClick={() => {
-                              close();
-                              openRecompressionDialog(entry.path);
-                            }}
-                          >
-                            Recompress
-                          </button>
-                        )}
-                        <button className="btn btn-small" onClick={() => window.api.showItemInFolder(entry.path)}>
-                          Show
-                        </button>
-                        <button className="btn btn-small" onClick={() => void handleRemove(entry.path)}>
-                          Remove
-                        </button>
+            {entries.length === 0 ? (
+              <div className="benchmark-empty">No archives monitored yet.</div>
+            ) : (
+              <div className="health-list">
+                {entries.map((entry) => (
+                  <div key={entry.path} className="health-row">
+                    <div className="health-icon">{statusIcon(entry.status)}</div>
+                    <div className="health-main">
+                      <div className="health-name">{entry.name}</div>
+                      <div className="health-meta">
+                        <span>{entry.lastChecked ? `Last checked ${formatDate(entry.lastChecked)}` : 'Never checked'}</span>
+                        {entry.message && <span>{entry.message}</span>}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-        </div>
+                    <label className="health-toggle">
+                      <input
+                        type="checkbox"
+                        checked={entry.enabled}
+                        onChange={(event) => void handleToggle(entry.path, event.target.checked)}
+                      />
+                      <span>Enabled</span>
+                    </label>
+                    <div className="health-actions">
+                      <button className="btn btn-small" onClick={() => void handleCheckOne(entry.path)}>
+                        Check
+                      </button>
+                      {entry.status === 'failed' && isRepairableArchive(entry.path) && (
+                        <button
+                          className="btn btn-small"
+                          onClick={() => {
+                            close();
+                            openRepairDialog(entry.path);
+                          }}
+                        >
+                          Repair
+                        </button>
+                      )}
+                      {entry.status === 'failed' && (
+                        <button
+                          className="btn btn-small"
+                          onClick={() => {
+                            close();
+                            openRecompressionDialog(entry.path);
+                          }}
+                        >
+                          Recompress
+                        </button>
+                      )}
+                      <button className="btn btn-small" onClick={() => window.api.showItemInFolder(entry.path)}>
+                        Show
+                      </button>
+                      <button className="btn btn-small" onClick={() => void handleRemove(entry.path)}>
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+      </div>
+    </Dialog>
   );
 };
 

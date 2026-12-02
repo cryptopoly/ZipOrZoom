@@ -1,5 +1,6 @@
 import React from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 /** Destructive-action confirmation driven by useArchive.requestConfirm(). */
 export const ConfirmDialog: React.FC = () => {
@@ -11,31 +12,22 @@ export const ConfirmDialog: React.FC = () => {
   const cancel = () => resolveConfirm(false);
 
   return (
-    <div className="dialog-overlay" onClick={cancel}>
-      <div
-        className="dialog"
-        role="alertdialog"
-        aria-labelledby="confirm-dialog-title"
-        aria-describedby="confirm-dialog-message"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') cancel();
-        }}
-      >
-        <div className="dialog-header">
-          <span id="confirm-dialog-title">{request.title}</span>
-          <button className="close-btn" onClick={cancel} aria-label="Cancel">{'✕'}</button>
-        </div>
-        <div className="dialog-body">
-          <p id="confirm-dialog-message" style={{ margin: 0 }}>{request.message}</p>
-        </div>
-        <div className="dialog-footer">
-          <button className="btn" onClick={cancel} autoFocus>Cancel</button>
-          <button className="btn btn-danger" onClick={() => resolveConfirm(true)}>
-            {request.confirmLabel}
-          </button>
-        </div>
+    <Dialog
+      title={request.title}
+      onClose={cancel}
+      role="alertdialog"
+      describedBy="confirm-dialog-message"
+      closeLabel="Cancel"
+    >
+      <div className="dialog-body">
+        <p id="confirm-dialog-message" style={{ margin: 0 }}>{request.message}</p>
       </div>
-    </div>
+      <div className="dialog-footer">
+        <button className="btn" onClick={cancel} autoFocus>Cancel</button>
+        <button className={`btn ${request.destructive === false ? 'btn-primary' : 'btn-danger'}`} onClick={() => resolveConfirm(true)}>
+          {request.confirmLabel}
+        </button>
+      </div>
+    </Dialog>
   );
 };

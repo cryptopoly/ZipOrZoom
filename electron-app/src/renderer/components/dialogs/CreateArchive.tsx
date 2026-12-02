@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive, toErrorMessage } from '../../hooks/useArchive';
 import type { CompressionEstimateResult, CreateArchiveResult, DuplicateGroup } from '../../types';
+import { Dialog } from '../Dialog';
 
 type CreateFormat =
   | 'zip'
@@ -385,478 +386,471 @@ export const CreateArchive: React.FC = () => {
   };
 
   return (
-    <div className="dialog-overlay" onClick={isCreating ? undefined : close}>
-      <div className="dialog dialog-wide create-archive-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Create Archive</span>
-          <button className="close-btn" onClick={cancel}>{'\u2715'}</button>
+    <Dialog title="Create Archive" onClose={cancel} className="dialog-wide create-archive-dialog" closeOnOverlay={!isCreating}>
+      <div className="dialog-body">
+        <div className="form-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+          <button className="btn btn-small" onClick={() => setDialog('presetsDialog', true)}>Presets</button>
+          <button className="btn btn-small" onClick={() => void handleEstimateSize()} disabled={files.length === 0}>
+            Estimate Size
+          </button>
         </div>
 
-        <div className="dialog-body">
-          <div className="form-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-            <button className="btn btn-small" onClick={() => setDialog('presetsDialog', true)}>Presets</button>
-            <button className="btn btn-small" onClick={() => void handleEstimateSize()} disabled={files.length === 0}>
-              Estimate Size
-            </button>
-          </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="create-archive-archive-name">Archive Name</label>
+          <input id="create-archive-archive-name"
+            type="text"
+            className="form-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="my-archive"
+          />
+        </div>
 
-          <div className="form-group">
-            <span className="form-label">Archive Name</span>
-            <input
+        <div className="form-group">
+          <label className="form-label" htmlFor="create-archive-destination">Destination</label>
+          <div className="form-row">
+            <input id="create-archive-destination"
               type="text"
-              className="form-input"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="my-archive"
+              className="form-input flex-1"
+              value={destination}
+              readOnly
+              placeholder="Select destination folder..."
             />
+            <button className="btn" onClick={() => void handleSelectDestination()}>Browse</button>
+          </div>
+          {targetArchivePath && (
+            <div className="create-helper-text" style={{ marginTop: 6 }}>
+              Target archive: {targetArchivePath} {' '}
+              {targetArchiveExists === null
+                ? '(checking...)'
+                : targetArchiveExists
+                  ? '(existing archive)'
+                  : '(new archive)'}
+            </div>
+          )}
+        </div>
+
+        <div className="create-archive-grid">
+          <div className="form-group">
+            <label className="form-label" htmlFor="create-archive-format">Format</label>
+            <select id="create-archive-format"
+              className="form-input"
+              value={format}
+              onChange={(event) => setFormat(event.target.value as CreateFormat)}
+            >
+              {availableFormats.map((entry) => (
+                <option key={entry.value} value={entry.value}>{entry.label}</option>
+              ))}
+            </select>
           </div>
 
           <div className="form-group">
-            <span className="form-label">Destination</span>
-            <div className="form-row">
-              <input
-                type="text"
-                className="form-input flex-1"
-                value={destination}
-                readOnly
-                placeholder="Select destination folder..."
-              />
-              <button className="btn" onClick={() => void handleSelectDestination()}>Browse</button>
+            <label className="form-label" htmlFor="create-archive-compression-level">Compression Level: {level}</label>
+            <input id="create-archive-compression-level"
+              type="range"
+              min={0}
+              max={9}
+              value={level}
+              onChange={(event) => setLevel(Number(event.target.value))}
+            />
+            <div className="create-archive-scale">
+              <span>Store (0)</span>
+              <span>Max (9)</span>
             </div>
-            {targetArchivePath && (
-              <div className="create-helper-text" style={{ marginTop: 6 }}>
-                Target archive: {targetArchivePath} {' '}
-                {targetArchiveExists === null
-                  ? '(checking...)'
-                  : targetArchiveExists
-                    ? '(existing archive)'
-                    : '(new archive)'}
-              </div>
+          </div>
+        </div>
+
+        <div className="form-row" style={{ justifyContent: 'flex-start', marginTop: -8, marginBottom: 8 }}>
+          <button className="btn btn-small" onClick={() => setShowAddFormat((value) => !value)}>
+            {showAddFormat ? 'Hide Format Installer' : 'Add Format...'}
+          </button>
+        </div>
+
+        {showAddFormat && (
+          <div className="output-box" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {INSTALLABLE_FORMATS.map((entry) => {
+              const status = toolStatus[entry.tool];
+              return (
+                <div key={entry.tool} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 12 }}>{entry.label}</div>
+                    <div className="text-muted" style={{ fontSize: 11 }}>{entry.description}</div>
+                  </div>
+                  <button
+                    className="btn btn-small"
+                    disabled={status?.installed || installingTool !== null}
+                    onClick={() => void handleInstallFormat(entry.tool)}
+                  >
+                    {status?.installed ? 'Installed' : installingTool === entry.tool ? 'Installing...' : 'Install'}
+                  </button>
+                </div>
+              );
+            })}
+            {installMessage && <div className="text-muted" style={{ fontSize: 11 }}>{installMessage}</div>}
+          </div>
+        )}
+
+        {(estimateResult || estimateError) && (
+          <div className="output-box" style={{ fontSize: 12 }}>
+            {estimateResult ? (
+              <>
+                <div style={{ fontWeight: 600 }}>Estimated Size</div>
+                <div className="text-muted" style={{ marginTop: 4 }}>
+                  Raw: {formatBytes(estimateResult.rawBytes)} | Estimated compressed: {formatBytes(estimateResult.estimatedBytes)}
+                </div>
+                <div className="text-muted" style={{ marginTop: 2, fontSize: 11 }}>
+                  Based on a {formatBytes(estimateResult.sampleBytes)} sample from your current source selection.
+                </div>
+              </>
+            ) : (
+              <div style={{ color: 'var(--danger)' }}>{estimateError}</div>
             )}
           </div>
+        )}
 
-          <div className="create-archive-grid">
+        {selectedFormat.supportsPassword && (
+          <div className="create-archive-passwords">
             <div className="form-group">
-              <span className="form-label">Format</span>
-              <select
+              <label className="form-label" htmlFor="create-archive-password">Password</label>
+              <input id="create-archive-password"
+                type="password"
                 className="form-input"
-                value={format}
-                onChange={(event) => setFormat(event.target.value as CreateFormat)}
-              >
-                {availableFormats.map((entry) => (
-                  <option key={entry.value} value={entry.value}>{entry.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-group">
-              <span className="form-label">Compression Level: {level}</span>
-              <input
-                type="range"
-                min={0}
-                max={9}
-                value={level}
-                onChange={(event) => setLevel(Number(event.target.value))}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Optional password"
               />
-              <div className="create-archive-scale">
-                <span>Store (0)</span>
-                <span>Max (9)</span>
-              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="create-archive-confirm-password">Confirm Password</label>
+              <input id="create-archive-confirm-password"
+                type="password"
+                className="form-input"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                placeholder="Re-enter password"
+              />
             </div>
           </div>
+        )}
 
-          <div className="form-row" style={{ justifyContent: 'flex-start', marginTop: -8, marginBottom: 8 }}>
-            <button className="btn btn-small" onClick={() => setShowAddFormat((value) => !value)}>
-              {showAddFormat ? 'Hide Format Installer' : 'Add Format...'}
-            </button>
+        <label className="create-toggle-row">
+          <input
+            type="checkbox"
+            checked={splitArchive}
+            onChange={(event) => setSplitArchive(event.target.checked)}
+          />
+          <span>Split archive into volumes</span>
+        </label>
+
+        {splitArchive && (
+          <div className="create-inline-row">
+            <label className="form-label" htmlFor="create-archive-volume-size">Volume Size</label>
+            <input id="create-archive-volume-size"
+              type="number"
+              min={1}
+              className="form-input"
+              value={splitSize}
+              onChange={(event) => setSplitSize(event.target.value)}
+            />
+            <select
+              className="form-input create-inline-select"
+              value={splitUnit}
+              onChange={(event) => setSplitUnit(event.target.value as SplitUnit)}
+            >
+              <option value="KB">KB</option>
+              <option value="MB">MB</option>
+              <option value="GB">GB</option>
+            </select>
           </div>
+        )}
 
-          {showAddFormat && (
-            <div className="output-box" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {INSTALLABLE_FORMATS.map((entry) => {
-                const status = toolStatus[entry.tool];
-                return (
-                  <div key={entry.tool} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 12 }}>{entry.label}</div>
-                      <div className="text-muted" style={{ fontSize: 11 }}>{entry.description}</div>
-                    </div>
-                    <button
-                      className="btn btn-small"
-                      disabled={status?.installed || installingTool !== null}
-                      onClick={() => void handleInstallFormat(entry.tool)}
-                    >
-                      {status?.installed ? 'Installed' : installingTool === entry.tool ? 'Installing...' : 'Install'}
-                    </button>
-                  </div>
-                );
-              })}
-              {installMessage && <div className="text-muted" style={{ fontSize: 11 }}>{installMessage}</div>}
-            </div>
-          )}
-
-          {(estimateResult || estimateError) && (
-            <div className="output-box" style={{ fontSize: 12 }}>
-              {estimateResult ? (
-                <>
-                  <div style={{ fontWeight: 600 }}>Estimated Size</div>
-                  <div className="text-muted" style={{ marginTop: 4 }}>
-                    Raw: {formatBytes(estimateResult.rawBytes)} | Estimated compressed: {formatBytes(estimateResult.estimatedBytes)}
-                  </div>
-                  <div className="text-muted" style={{ marginTop: 2, fontSize: 11 }}>
-                    Based on a {formatBytes(estimateResult.sampleBytes)} sample from your current source selection.
-                  </div>
-                </>
-              ) : (
-                <div style={{ color: 'var(--danger)' }}>{estimateError}</div>
-              )}
-            </div>
-          )}
-
-          {selectedFormat.supportsPassword && (
-            <div className="create-archive-passwords">
-              <div className="form-group">
-                <span className="form-label">Password</span>
-                <input
-                  type="password"
-                  className="form-input"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Optional password"
-                />
-              </div>
-              <div className="form-group">
-                <span className="form-label">Confirm Password</span>
-                <input
-                  type="password"
-                  className="form-input"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  placeholder="Re-enter password"
-                />
-              </div>
-            </div>
-          )}
-
+        {format === 'zip' && (
           <label className="create-toggle-row">
             <input
               type="checkbox"
-              checked={splitArchive}
-              onChange={(event) => setSplitArchive(event.target.checked)}
+              checked={createSfx}
+              onChange={(event) => setCreateSfx(event.target.checked)}
             />
-            <span>Split archive into volumes</span>
+            <span>Create self-extracting archive ({sfxExtension})</span>
           </label>
+        )}
 
-          {splitArchive && (
-            <div className="create-inline-row">
-              <span className="form-label">Volume Size</span>
-              <input
-                type="number"
-                min={1}
-                className="form-input"
-                value={splitSize}
-                onChange={(event) => setSplitSize(event.target.value)}
-              />
-              <select
-                className="form-input create-inline-select"
-                value={splitUnit}
-                onChange={(event) => setSplitUnit(event.target.value as SplitUnit)}
-              >
-                <option value="KB">KB</option>
-                <option value="MB">MB</option>
-                <option value="GB">GB</option>
-              </select>
-            </div>
-          )}
+        <button
+          className={`create-advanced-toggle ${showAdvanced ? 'is-open' : ''}`}
+          onClick={() => setShowAdvanced((value) => !value)}
+        >
+          <span>{showAdvanced ? '\u25BE' : '\u25B8'}</span>
+          <span>Advanced Options</span>
+        </button>
 
-          {format === 'zip' && (
-            <label className="create-toggle-row">
-              <input
-                type="checkbox"
-                checked={createSfx}
-                onChange={(event) => setCreateSfx(event.target.checked)}
-              />
-              <span>Create self-extracting archive ({sfxExtension})</span>
-            </label>
-          )}
-
-          <button
-            className={`create-advanced-toggle ${showAdvanced ? 'is-open' : ''}`}
-            onClick={() => setShowAdvanced((value) => !value)}
-          >
-            <span>{showAdvanced ? '\u25BE' : '\u25B8'}</span>
-            <span>Advanced Options</span>
-          </button>
-
-          {showAdvanced && (
-            <div className="create-advanced-panel">
-              <div className="form-group">
-                <span className="form-label">Mode</span>
-                <div className="create-mode-row">
-                  {UPDATE_MODES.map((mode) => (
-                    <button
-                      key={mode.value}
-                      className={`btn btn-small ${updateMode === mode.value ? 'btn-primary' : ''}`}
-                      disabled={mode.value !== 'add' && !canUseExistingArchiveModes}
-                      onClick={() => setUpdateMode(mode.value)}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="create-helper-text">
-                  {UPDATE_MODES.find((mode) => mode.value === updateMode)?.description}
-                </div>
-                {!canResolveTargetArchive && (
-                  <div className="create-helper-text" style={{ marginTop: 6 }}>
-                    Choose an archive name and destination to enable Update, Freshen, and Sync.
-                  </div>
-                )}
-                {canResolveTargetArchive && targetArchiveExists === null && (
-                  <div className="create-helper-text" style={{ marginTop: 6 }}>
-                    Checking whether the target archive already exists.
-                  </div>
-                )}
-                {targetArchiveExists === false && (
-                  <div className="create-helper-text" style={{ color: 'var(--warning)', marginTop: 6 }}>
-                    Update, Freshen, and Sync only work when the target archive already exists.
-                  </div>
-                )}
-                {canUseExistingArchiveModes && (
-                  <div className="create-helper-text" style={{ marginTop: 6 }}>
-                    Existing archive detected. Advanced update modes are available for this target.
-                  </div>
-                )}
-              </div>
-
-              {supportsSolid && (
-                <label className="create-toggle-row">
-                  <input
-                    type="checkbox"
-                    checked={solidArchive}
-                    onChange={(event) => setSolidArchive(event.target.checked)}
-                  />
-                  <span>Solid archive for better compression on similar files</span>
-                </label>
-              )}
-
-              {supportsRecovery && (
-                <>
-                  <label className="create-toggle-row">
-                    <input
-                      type="checkbox"
-                      checked={enableRecoveryRecord}
-                      onChange={(event) => setEnableRecoveryRecord(event.target.checked)}
-                    />
-                    <span>Add recovery record</span>
-                  </label>
-                  {enableRecoveryRecord && (
-                    <div className="create-inline-row">
-                      <span className="form-label">Recovery</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
-                        className="form-input"
-                        value={recoveryRecordPercent}
-                        onChange={(event) =>
-                          setRecoveryRecordPercent(Math.max(1, Math.min(10, Number(event.target.value) || 1)))
-                        }
-                      />
-                      <span className="create-inline-suffix">% of archive size</span>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {supportsLock && (
-                <label className="create-toggle-row">
-                  <input
-                    type="checkbox"
-                    checked={lockArchive}
-                    onChange={(event) => setLockArchive(event.target.checked)}
-                  />
-                  <span>Lock archive after creation</span>
-                </label>
-              )}
-
-              {supportsComment && (
-                <div className="form-group">
-                  <span className="form-label">Archive Comment</span>
-                  <textarea
-                    className="form-input create-comment"
-                    value={archiveComment}
-                    onChange={(event) => setArchiveComment(event.target.value)}
-                    placeholder="Optional archive comment..."
-                  />
-                </div>
-              )}
-
-              {supportsSevenZipTuning && (
-                <>
+        {showAdvanced && (
+          <div className="create-advanced-panel">
+            <div className="form-group">
+              <span className="form-label" id="create-archive-mode">Mode</span>
+              <div role="group" aria-labelledby="create-archive-mode" className="create-mode-row">
+                {UPDATE_MODES.map((mode) => (
                   <button
-                    className={`create-advanced-toggle create-advanced-subtoggle ${showSevenZipTuning ? 'is-open' : ''}`}
-                    onClick={() => setShowSevenZipTuning((value) => !value)}
+                    key={mode.value}
+                    className={`btn btn-small ${updateMode === mode.value ? 'btn-primary' : ''}`}
+                    disabled={mode.value !== 'add' && !canUseExistingArchiveModes}
+                    onClick={() => setUpdateMode(mode.value)}
                   >
-                    <span>{showSevenZipTuning ? '\u25BE' : '\u25B8'}</span>
-                    <span>7-Zip Method Settings</span>
+                    {mode.label}
                   </button>
+                ))}
+              </div>
+              <div className="create-helper-text">
+                {UPDATE_MODES.find((mode) => mode.value === updateMode)?.description}
+              </div>
+              {!canResolveTargetArchive && (
+                <div className="create-helper-text" style={{ marginTop: 6 }}>
+                  Choose an archive name and destination to enable Update, Freshen, and Sync.
+                </div>
+              )}
+              {canResolveTargetArchive && targetArchiveExists === null && (
+                <div className="create-helper-text" style={{ marginTop: 6 }}>
+                  Checking whether the target archive already exists.
+                </div>
+              )}
+              {targetArchiveExists === false && (
+                <div className="create-helper-text" style={{ color: 'var(--warning)', marginTop: 6 }}>
+                  Update, Freshen, and Sync only work when the target archive already exists.
+                </div>
+              )}
+              {canUseExistingArchiveModes && (
+                <div className="create-helper-text" style={{ marginTop: 6 }}>
+                  Existing archive detected. Advanced update modes are available for this target.
+                </div>
+              )}
+            </div>
 
-                  {showSevenZipTuning && (
-                    <div className="create-sevenzip-panel">
-                      <div className="create-archive-grid">
-                        <div className="form-group">
-                          <span className="form-label">Method</span>
-                          <select
-                            className="form-input"
-                            value={sevenZipMethod}
-                            onChange={(event) => setSevenZipMethod(event.target.value as SevenZipMethod)}
-                          >
-                            {SEVEN_ZIP_METHODS.map((method) => (
-                              <option key={method} value={method}>{method}</option>
-                            ))}
-                          </select>
-                        </div>
+            {supportsSolid && (
+              <label className="create-toggle-row">
+                <input
+                  type="checkbox"
+                  checked={solidArchive}
+                  onChange={(event) => setSolidArchive(event.target.checked)}
+                />
+                <span>Solid archive for better compression on similar files</span>
+              </label>
+            )}
 
-                        <div className="form-group">
-                          <span className="form-label">Dictionary</span>
-                          <select
-                            className="form-input"
-                            value={dictionarySize}
-                            onChange={(event) => setDictionarySize(event.target.value as DictionarySize)}
-                          >
-                            {DICTIONARY_SIZES.map((size) => (
-                              <option key={size} value={size}>{size}</option>
-                            ))}
-                          </select>
-                        </div>
+            {supportsRecovery && (
+              <>
+                <label className="create-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={enableRecoveryRecord}
+                    onChange={(event) => setEnableRecoveryRecord(event.target.checked)}
+                  />
+                  <span>Add recovery record</span>
+                </label>
+                {enableRecoveryRecord && (
+                  <div className="create-inline-row">
+                    <label className="form-label" htmlFor="create-archive-recovery">Recovery</label>
+                    <input id="create-archive-recovery"
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="form-input"
+                      value={recoveryRecordPercent}
+                      onChange={(event) =>
+                        setRecoveryRecordPercent(Math.max(1, Math.min(10, Number(event.target.value) || 1)))
+                      }
+                    />
+                    <span className="create-inline-suffix">% of archive size</span>
+                  </div>
+                )}
+              </>
+            )}
+
+            {supportsLock && (
+              <label className="create-toggle-row">
+                <input
+                  type="checkbox"
+                  checked={lockArchive}
+                  onChange={(event) => setLockArchive(event.target.checked)}
+                />
+                <span>Lock archive after creation</span>
+              </label>
+            )}
+
+            {supportsComment && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="create-archive-archive-comment">Archive Comment</label>
+                <textarea id="create-archive-archive-comment"
+                  className="form-input create-comment"
+                  value={archiveComment}
+                  onChange={(event) => setArchiveComment(event.target.value)}
+                  placeholder="Optional archive comment..."
+                />
+              </div>
+            )}
+
+            {supportsSevenZipTuning && (
+              <>
+                <button
+                  className={`create-advanced-toggle create-advanced-subtoggle ${showSevenZipTuning ? 'is-open' : ''}`}
+                  onClick={() => setShowSevenZipTuning((value) => !value)}
+                >
+                  <span>{showSevenZipTuning ? '\u25BE' : '\u25B8'}</span>
+                  <span>7-Zip Method Settings</span>
+                </button>
+
+                {showSevenZipTuning && (
+                  <div className="create-sevenzip-panel">
+                    <div className="create-archive-grid">
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="create-archive-method">Method</label>
+                        <select id="create-archive-method"
+                          className="form-input"
+                          value={sevenZipMethod}
+                          onChange={(event) => setSevenZipMethod(event.target.value as SevenZipMethod)}
+                        >
+                          {SEVEN_ZIP_METHODS.map((method) => (
+                            <option key={method} value={method}>{method}</option>
+                          ))}
+                        </select>
                       </div>
 
-                      <label className="create-toggle-row">
-                        <input
-                          type="checkbox"
-                          checked={useCustomWordSize}
-                          onChange={(event) => setUseCustomWordSize(event.target.checked)}
-                        />
-                        <span>Custom word size</span>
-                      </label>
-                      {useCustomWordSize && (
-                        <div className="create-inline-row">
-                          <span className="form-label">Word Size</span>
-                          <input
-                            type="number"
-                            min={8}
-                            max={273}
-                            step={8}
-                            className="form-input"
-                            value={wordSize}
-                            onChange={(event) => setWordSize(Math.max(8, Math.min(273, Number(event.target.value) || 8)))}
-                          />
-                          <span className="create-inline-suffix">bytes</span>
-                        </div>
-                      )}
-
-                      <label className="create-toggle-row">
-                        <input
-                          type="checkbox"
-                          checked={useCustomThreadCount}
-                          onChange={(event) => setUseCustomThreadCount(event.target.checked)}
-                        />
-                        <span>Custom thread count</span>
-                      </label>
-                      {useCustomThreadCount && (
-                        <div className="create-inline-row">
-                          <span className="form-label">Threads</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={32}
-                            className="form-input"
-                            value={threadCount}
-                            onChange={(event) => setThreadCount(Math.max(1, Math.min(32, Number(event.target.value) || 1)))}
-                          />
-                        </div>
-                      )}
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="create-archive-dictionary">Dictionary</label>
+                        <select id="create-archive-dictionary"
+                          className="form-input"
+                          value={dictionarySize}
+                          onChange={(event) => setDictionarySize(event.target.value as DictionarySize)}
+                        >
+                          {DICTIONARY_SIZES.map((size) => (
+                            <option key={size} value={size}>{size}</option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
 
-          <div className="form-group">
-            <div className="form-row" style={{ justifyContent: 'space-between' }}>
-              <span className="form-label">Source Files ({files.length})</span>
-              <button className="btn btn-small" onClick={() => void handleAddFiles()}>+ Add Files</button>
-            </div>
-            <div className="file-items">
-              {files.length === 0 && (
-                <div className="create-empty-state">No files or folders added yet.</div>
-              )}
-              {files.map((filePath) => (
-                <div key={filePath} className="file-item">
-                  <span className="truncate">{filePath}</span>
-                  <button className="remove-btn" onClick={() => handleRemoveFile(filePath)}>
-                    {'\u2715'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+                    <label className="create-toggle-row">
+                      <input
+                        type="checkbox"
+                        checked={useCustomWordSize}
+                        onChange={(event) => setUseCustomWordSize(event.target.checked)}
+                      />
+                      <span>Custom word size</span>
+                    </label>
+                    {useCustomWordSize && (
+                      <div className="create-inline-row">
+                        <label className="form-label" htmlFor="create-archive-word-size">Word Size</label>
+                        <input id="create-archive-word-size"
+                          type="number"
+                          min={8}
+                          max={273}
+                          step={8}
+                          className="form-input"
+                          value={wordSize}
+                          onChange={(event) => setWordSize(Math.max(8, Math.min(273, Number(event.target.value) || 8)))}
+                        />
+                        <span className="create-inline-suffix">bytes</span>
+                      </div>
+                    )}
 
-          {duplicateGroups.length > 0 && (
-            <div className="output-box" style={{ borderColor: 'rgba(255, 184, 77, 0.45)' }}>
-              <div style={{ fontWeight: 600, marginBottom: 6 }}>Duplicate Warning</div>
-              <div className="text-muted" style={{ fontSize: 11, marginBottom: 8 }}>
-                {duplicateGroups.length} duplicate group{duplicateGroups.length !== 1 ? 's were' : ' was'} detected in the selected sources.
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
-                {duplicateGroups.slice(0, 3).map((group) => (
-                  <div key={group.fingerprint} style={{ fontSize: 11 }}>
-                    {group.files.length} files at {formatBytes(group.size)} each
-                  </div>
-                ))}
-                {duplicateGroups.length > 3 && (
-                  <div className="text-muted" style={{ fontSize: 11 }}>
-                    + {duplicateGroups.length - 3} more groups
+                    <label className="create-toggle-row">
+                      <input
+                        type="checkbox"
+                        checked={useCustomThreadCount}
+                        onChange={(event) => setUseCustomThreadCount(event.target.checked)}
+                      />
+                      <span>Custom thread count</span>
+                    </label>
+                    {useCustomThreadCount && (
+                      <div className="create-inline-row">
+                        <label className="form-label" htmlFor="create-archive-threads">Threads</label>
+                        <input id="create-archive-threads"
+                          type="number"
+                          min={1}
+                          max={32}
+                          className="form-input"
+                          value={threadCount}
+                          onChange={(event) => setThreadCount(Math.max(1, Math.min(32, Number(event.target.value) || 1)))}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-              <div className="form-row">
-                <button className="btn btn-small" onClick={() => setDuplicateGroups([])}>Cancel</button>
-                <button className="btn btn-primary btn-small" onClick={() => void handleCreate(true)}>
-                  Continue Anyway
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="form-group">
+          <div className="form-row" style={{ justifyContent: 'space-between' }}>
+            <span className="form-label">Source Files ({files.length})</span>
+            <button className="btn btn-small" onClick={() => void handleAddFiles()}>+ Add Files</button>
+          </div>
+          <div className="file-items">
+            {files.length === 0 && (
+              <div className="create-empty-state">No files or folders added yet.</div>
+            )}
+            {files.map((filePath) => (
+              <div key={filePath} className="file-item">
+                <span className="truncate">{filePath}</span>
+                <button className="remove-btn" onClick={() => handleRemoveFile(filePath)}>
+                  {'\u2715'}
                 </button>
               </div>
-            </div>
-          )}
-
-          {isCreating && (
-            <div className="form-group">
-              <div className="progress-bar">
-                {progress < 0 ? (
-                  <div className="progress-fill indeterminate" />
-                ) : (
-                  <div className="progress-fill" style={{ width: `${progress}%` }} />
-                )}
-              </div>
-              <span className="text-muted" style={{ fontSize: 11 }}>
-                {progress < 0 ? 'Working...' : `${progress}% complete`}
-              </span>
-            </div>
-          )}
-
-          {error && <div className="create-error">{error}</div>}
+            ))}
+          </div>
         </div>
 
-        <div className="dialog-footer">
-          <button className="btn" onClick={cancel}>Cancel</button>
-          <button className="btn btn-primary" onClick={() => void handleCreate()} disabled={isCreating}>
-            {isCreating ? `${createActionLabel}...` : createActionLabel}
-          </button>
-        </div>
+        {duplicateGroups.length > 0 && (
+          <div className="output-box" style={{ borderColor: 'rgba(255, 184, 77, 0.45)' }}>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>Duplicate Warning</div>
+            <div className="text-muted" style={{ fontSize: 11, marginBottom: 8 }}>
+              {duplicateGroups.length} duplicate group{duplicateGroups.length !== 1 ? 's were' : ' was'} detected in the selected sources.
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
+              {duplicateGroups.slice(0, 3).map((group) => (
+                <div key={group.fingerprint} style={{ fontSize: 11 }}>
+                  {group.files.length} files at {formatBytes(group.size)} each
+                </div>
+              ))}
+              {duplicateGroups.length > 3 && (
+                <div className="text-muted" style={{ fontSize: 11 }}>
+                  + {duplicateGroups.length - 3} more groups
+                </div>
+              )}
+            </div>
+            <div className="form-row">
+              <button className="btn btn-small" onClick={() => setDuplicateGroups([])}>Cancel</button>
+              <button className="btn btn-primary btn-small" onClick={() => void handleCreate(true)}>
+                Continue Anyway
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isCreating && (
+          <div className="form-group">
+            <div className="progress-bar">
+              {progress < 0 ? (
+                <div className="progress-fill indeterminate" />
+              ) : (
+                <div className="progress-fill" style={{ width: `${progress}%` }} />
+              )}
+            </div>
+            <span className="text-muted" style={{ fontSize: 11 }}>
+              {progress < 0 ? 'Working...' : `${progress}% complete`}
+            </span>
+          </div>
+        )}
+
+        {error && <div className="create-error">{error}</div>}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={cancel}>Cancel</button>
+        <button className="btn btn-primary" onClick={() => void handleCreate()} disabled={isCreating}>
+          {isCreating ? `${createActionLabel}...` : createActionLabel}
+        </button>
+      </div>
+    </Dialog>
   );
 };
 
