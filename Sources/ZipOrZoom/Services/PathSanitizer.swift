@@ -28,8 +28,9 @@ enum PathSanitizer {
 
         // Reject path traversal sequences
         let components = normalizedPath.components(separatedBy: "/")
+        // Some extractors trim whitespace, so " .." counts as traversal too.
         for component in components {
-            if component == ".." { return false }
+            if component.trimmingCharacters(in: .whitespaces) == ".." { return false }
         }
 
         // Reject excessively long paths (ZIP spec max is 65535 bytes)
