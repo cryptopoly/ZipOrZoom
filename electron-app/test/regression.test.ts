@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ArchiveService } from '../src/main/services/archiveService';
 import type { ArchiveFormat } from '../src/main/services/types';
-import { exec, listFiles, needs, needsSevenZip, tempDir, tool, writeRawZip, writeTree } from './helpers';
+import { exec, listFiles, needs, needsSevenZip, systemTar, tempDir, tool, writeRawZip, writeTree } from './helpers';
 
 const extractOpts = (destination: string, extra: Record<string, unknown> = {}) => ({
   destination,
@@ -43,11 +43,11 @@ test('symlink escape: tar entry written through a symlink stays inside destinati
   fs.mkdirSync(stage1);
   fs.symlinkSync(outside, path.join(stage1, 'link'));
   const archive = path.join(root, 'sym.tar');
-  exec('/usr/bin/tar', ['-cf', archive, '-C', stage1, 'link']);
+  exec(systemTar(), ['-cf', archive, '-C', stage1, 'link']);
 
   const stage2 = path.join(root, 'stage2');
   writeTree(stage2, { 'link/pwn.txt': 'pwned' });
-  exec('/usr/bin/tar', ['-rf', archive, '-C', stage2, 'link/pwn.txt']);
+  exec(systemTar(), ['-rf', archive, '-C', stage2, 'link/pwn.txt']);
 
   const dest = path.join(root, 'out');
   await ArchiveService.extract(archive, extractOpts(dest)).catch(() => undefined);

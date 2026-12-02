@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ArchiveService } from '../src/main/services/archiveService';
 import type { ArchiveFormat } from '../src/main/services/types';
-import { exec, listFiles, needs, tempDir, tool, writeTree } from './helpers';
+import { exec, listFiles, needs, systemTar, tempDir, tool, writeTree } from './helpers';
 
 const cases: Array<{ format: ArchiveFormat; ext: string; toolName: string; compressArgs: string[] }> = [
   { format: 'tarZst', ext: 'tar.zst', toolName: 'zstd', compressArgs: ['-q', '-f', '-o'] },
@@ -21,7 +21,7 @@ for (const { format, ext, toolName, compressArgs } of cases) {
     const src = path.join(root, 'src');
     writeTree(src, { 'a.txt': 'alpha', 'dir/b.txt': 'beta' });
     const plainTar = path.join(root, 'plain.tar');
-    exec('/usr/bin/tar', ['-cf', plainTar, '-C', src, 'a.txt', 'dir']);
+    exec(systemTar(), ['-cf', plainTar, '-C', src, 'a.txt', 'dir']);
     const archive = path.join(root, `fixture.${ext}`);
     // zstd/brotli: -o OUT IN ; lz4: IN OUT
     const args = toolName === 'lz4'

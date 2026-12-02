@@ -65,12 +65,14 @@ test('zip delete 7-Zip fallback (no zip tool) removes only that entry', { skip: 
   const archive = await makeArchive(root, 'zip', 'zip');
 
   // Force the fallback: pretend to be Windows without zip.exe so 7-Zip is used.
+  // Resolve the host 7-Zip first: under a faked win32 the lookup wants 7z.exe.
+  const hostSevenZip = sevenZip();
   const realFindTool = processRunner.findTool;
   const realFindSevenZip = processRunner.findSevenZip;
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   (processRunner as { findTool: typeof realFindTool }).findTool = (name: string) =>
     name === 'zip' ? null : realFindTool(name);
-  (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = () => sevenZip();
+  (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = () => hostSevenZip;
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
   let usedSevenZip = false;
   try {

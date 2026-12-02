@@ -4,20 +4,25 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import { execFileSync } from 'child_process';
 
-const TOOL_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
+import * as processRunner from '../src/main/services/processRunner';
 
-/** Absolute path of a CLI tool, or null when it is not installed. */
+// Captured at load: some tests swap these on the module to force fallbacks.
+const appFindTool = processRunner.findTool;
+const appFindSevenZip = processRunner.findSevenZip;
+
+/**
+ * Absolute path of a CLI tool, or null when it is not installed. Uses the
+ * app's own lookup, so a test skips exactly when the app cannot use the tool.
+ */
 export function tool(name: string): string | null {
-  for (const dir of TOOL_DIRS) {
-    const candidate = path.join(dir, name);
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch {
-      // keep looking
-    }
-  }
-  return null;
+  return appFindTool(name);
+}
+
+/** The system tar the app runs (bsdtar on macOS and Windows, usually GNU tar on Linux). */
+export function systemTar(): string {
+  return process.platform === 'win32'
+    ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+    : '/usr/bin/tar';
 }
 
 /** node:test `skip` value: false when every tool exists, otherwise a clear message. */
@@ -27,7 +32,7 @@ export function needs(...names: string[]): string | false {
 }
 
 export function sevenZip(): string | null {
-  return tool('7zz') ?? tool('7z');
+  return appFindSevenZip();
 }
 
 export function needsSevenZip(): string | false {

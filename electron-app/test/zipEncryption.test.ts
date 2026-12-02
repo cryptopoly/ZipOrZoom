@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ArchiveService } from '../src/main/services/archiveService';
 import * as processRunner from '../src/main/services/processRunner';
-import { exec, needs, needsSevenZip, sevenZip, tempDir, writeTree } from './helpers';
+import { exec, needs, needsSevenZip, sevenZip, tempDir, tool, writeTree } from './helpers';
 
 const skip = needs('zip', 'unzip') || needsSevenZip();
 
@@ -59,7 +59,7 @@ test('encrypted zip keeps an archive comment', { skip }, async () => {
   await ArchiveService.create(archive, [makeSource(root)], {
     format: 'zip', compressionLevel: 6, password: 'pw', archiveComment: 'hello comment',
   });
-  const comment = exec('/usr/bin/unzip', ['-z', archive]);
+  const comment = exec(tool('unzip')!, ['-z', archive]);
   assert.match(comment, /hello comment/);
   assert.match(exec(sevenZip()!, ['l', '-slt', '-ppw', archive]), /AES-256/);
 });
