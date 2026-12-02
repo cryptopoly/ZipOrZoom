@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
-import { run, runRaw, findTool } from './processRunner';
+import { run, runRaw, findTool, findSevenZip, parseableEnv } from './processRunner';
+import { listWithSevenZip } from './sevenZipHandler';
 import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure } from './processError';
@@ -69,6 +70,14 @@ export const TarHandler = {
   // ──────────────────────────────────────────────────────────
 
   async listContents(archivePath: string, format: ArchiveFormat): Promise<ArchiveItem[]> {
+    // 7-Zip reports exact names; bsdtar's verbose listing escapes non-ASCII,
+    // appends ` -> target` to links and is split on whitespace, so it is only
+    // the fallback.
+    const sevenZip = findSevenZip();
+    if (sevenZip) {
+      return listTarWithSevenZip(archivePath, format, sevenZip);
+    }
+
     let args: string[];
 
     if (needsExternalCompressor(format)) {
@@ -84,7 +93,7 @@ export const TarHandler = {
       if (flag) args.unshift(flag);
     }
 
-    const result = await run(TAR_PATH, args);
+    const result = await run(TAR_PATH, args, { env: parseableEnv() });
     if (!result.succeeded) {
       throw new Error(`Failed to list archive contents: ${result.stderr}`);
     }
@@ -189,6 +198,59 @@ export const TarHandler = {
     return { success: result.succeeded, output: result.stdout + result.stderr };
   },
 };
+
+// ──────────────────────────────────────────────────────────
+//  7-Zip listing
+// ──────────────────────────────────────────────────────────
+
+/** 7-Zip's type name for the compression layer it can decode itself. */
+function sevenZipCompressionType(format: ArchiveFormat): string | null {
+  switch (format) {
+    case 'tarGz': return 'gzip';
+    case 'tarBz2': return 'bzip2';
+    case 'tarXz': return 'xz';
+    case 'tarZst': return 'zstd';
+    default: return null;
+  }
+}
+
+/**
+ * macOS bsdtar stores extended attributes as `._name` AppleDouble entries and
+ * folds them back into `name` on extraction, so they are not files there.
+ */
+function hideAppleDoubleEntries(items: ArchiveItem[]): ArchiveItem[] {
+  if (process.platform !== 'darwin') return items;
+  const names = new Set(items.map((item) => item.path.replace(/\/$/, '')));
+  return items.filter((item) => {
+    const match = /^(.*?)\._([^/]+)$/.exec(item.path);
+    return !match || item.isDirectory || !names.has(`${match[1]}${match[2]}`);
+  });
+}
+
+async function listTarWithSevenZip(archivePath: string, format: ArchiveFormat, sevenZip: string): Promise<ArchiveItem[]> {
+  return hideAppleDoubleEntries(await listTarStreamWithSevenZip(archivePath, format, sevenZip));
+}
+
+async function listTarStreamWithSevenZip(archivePath: string, format: ArchiveFormat, sevenZip: string): Promise<ArchiveItem[]> {
+  if (format === 'tar') {
+    return listWithSevenZip(archivePath, { type: 'tar', stripDotSlash: true });
+  }
+
+  // Compressed tar: decompress to a pipe and list the tar stream.
+  let producer: { executable: string; args: string[] };
+  const sevenZipType = sevenZipCompressionType(format);
+  if (sevenZipType) {
+    producer = { executable: sevenZip, args: ['x', '-so', `-t${sevenZipType}`, '--', archivePath] };
+  } else {
+    const compressor = externalCompressor(format);
+    if (!compressor) {
+      const name = toolNameForFormat(format) ?? 'compressor';
+      throw new Error(`${name} not found. Install it via Homebrew: brew install ${name}`);
+    }
+    producer = { executable: compressor, args: ['-d', '-c', '--', archivePath] };
+  }
+  return listWithSevenZip(archivePath, { type: 'tar', stripDotSlash: true, producer });
+}
 
 // ──────────────────────────────────────────────────────────
 //  Compression helper

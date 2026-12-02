@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { findSevenZip, findTool, run } from './processRunner';
-import { SevenZipHandler } from './sevenZipHandler';
+import { SevenZipHandler, listWithSevenZip } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, safePathOperand, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure, SkippedExistingFilesError } from './processError';
@@ -33,6 +33,12 @@ export const ZipHandler = {
   // ──────────────────────────────────────────────────────────
 
   async listContents(archivePath: string, password?: string): Promise<ArchiveItem[]> {
+    // 7-Zip reports exact names; unzip's listing mangles non-ASCII to `?` and
+    // collapses runs of spaces, so it is only the fallback.
+    if (findSevenZip()) {
+      return listWithSevenZip(archivePath, { password, type: 'zip' });
+    }
+
     const unzipPath = getUnzipPath();
     if (!unzipPath) {
       if (getSevenZipFallbackPath()) {

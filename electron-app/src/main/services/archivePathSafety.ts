@@ -26,7 +26,8 @@ export function isSafeArchiveEntryPath(itemPath: string): boolean {
 
   const components = normalized.split('/').filter(Boolean);
   for (const component of components) {
-    if (component === '..') {
+    // Some tools (and Windows) strip surrounding spaces, turning ` ..` into `..`.
+    if (component.trim() === '..') {
       return false;
     }
   }

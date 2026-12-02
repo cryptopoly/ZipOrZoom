@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { run, findTool } from './processRunner';
+import { run, findTool, findSevenZip } from './processRunner';
+import { listWithSevenZip } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure } from './processError';
@@ -49,6 +50,11 @@ export const RarHandler = {
   // ──────────────────────────────────────────────────────────
 
   async listContents(archivePath: string, password?: string): Promise<ArchiveItem[]> {
+    // 7-Zip reads RAR4/RAR5 (including encrypted headers) and reports exact names.
+    if (findSevenZip()) {
+      return listWithSevenZip(archivePath, { password });
+    }
+
     const tool = getExtractionTool();
     if (!tool) throw new Error('unrar not found. Install it via Homebrew: brew install unrar');
 

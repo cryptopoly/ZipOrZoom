@@ -109,8 +109,20 @@ interface SpawnTrackedOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   stdinData?: Buffer;
+  /** Piped into the child's stdin instead of `stdinData`. */
+  stdinStream?: NodeJS.ReadableStream;
+  /** Stream stdout to this file instead of buffering it in memory. */
+  stdoutFile?: string;
   signal?: AbortSignal;
   allowProgress?: boolean;
+}
+
+/**
+ * Environment for tools whose output we parse: English messages, UTF-8 names.
+ * (Plain `C` makes unrar print `?` and bsdtar print octal escapes for non-ASCII.)
+ */
+export function parseableEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, LC_ALL: 'C.UTF-8', LANG: 'C.UTF-8' };
 }
 
 function spawnTracked(
@@ -151,13 +163,28 @@ function spawnTracked(
   const stdoutChunks: Buffer[] = [];
   const stderrChunks: Buffer[] = [];
 
-  proc.stdout?.on('data', (chunk: Buffer) => {
-    stdoutChunks.push(chunk);
-    if (progressInjected && onProgress) {
-      const percent = parseProgressPercent(chunk.toString('utf-8'));
-      if (percent !== null) onProgress(percent);
-    }
-  });
+  let outputError: Error | undefined;
+  let outputDone: Promise<void> = Promise.resolve();
+  if (options?.stdoutFile && proc.stdout) {
+    const out = fs.createWriteStream(options.stdoutFile);
+    outputDone = new Promise((resolve) => {
+      out.on('close', resolve);
+      out.on('error', (err) => {
+        outputError = err;
+        killProcessTree(proc);
+        resolve();
+      });
+    });
+    proc.stdout.pipe(out);
+  } else {
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      stdoutChunks.push(chunk);
+      if (progressInjected && onProgress) {
+        const percent = parseProgressPercent(chunk.toString('utf-8'));
+        if (percent !== null) onProgress(percent);
+      }
+    });
+  }
 
   proc.stderr?.on('data', (chunk: Buffer) => {
     stderrChunks.push(chunk);
@@ -184,20 +211,40 @@ function spawnTracked(
 
   proc.on('close', (code) => {
     finish();
-    if (settled) return;
-    settled = true;
-    if (cancelled) {
-      onError(new OperationCancelledError());
-      return;
-    }
-    onDone(
-      code ?? 1,
-      Buffer.concat(stdoutChunks),
-      Buffer.concat(stderrChunks).toString('utf-8'),
-      progressInjected
-    );
+    void outputDone.then(() => {
+      if (settled) return;
+      settled = true;
+      if (cancelled) {
+        onError(new OperationCancelledError());
+        return;
+      }
+      if (outputError) {
+        onError(outputError);
+        return;
+      }
+      onDone(
+        code ?? 1,
+        Buffer.concat(stdoutChunks),
+        Buffer.concat(stderrChunks).toString('utf-8'),
+        progressInjected
+      );
+    });
   });
 
+  if (options?.stdinStream && proc.stdin) {
+    const source = options.stdinStream;
+    const sink = proc.stdin;
+    // If the child stops reading early, keep draining the source so the
+    // producer finishes normally instead of dying on EPIPE.
+    const detach = () => {
+      source.unpipe(sink);
+      source.resume();
+    };
+    sink.on('error', detach);
+    sink.on('close', detach);
+    source.pipe(sink);
+    return;
+  }
   if (options?.stdinData) {
     proc.stdin?.write(options.stdinData);
   }
@@ -255,6 +302,87 @@ export async function runRaw(
       });
     }, reject);
   });
+}
+
+/**
+ * Run a process with stdout streamed straight to `outputPath` (never held in
+ * memory). The returned `stdout` is always empty.
+ */
+export async function runToFile(
+  executable: string,
+  args: string[],
+  outputPath: string,
+  options?: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal }
+): Promise<ProcessResult> {
+  return new Promise((resolve, reject) => {
+    spawnTracked(executable, args, { ...options, stdoutFile: outputPath }, (exitCode, _stdout, stderr) => {
+      resolve({ exitCode, stdout: '', stderr, succeeded: exitCode === 0 });
+    }, reject);
+  });
+}
+
+export interface PipedProcessResult extends ProcessResult {
+  producerExitCode: number;
+  producerStderr: string;
+}
+
+/**
+ * Run `producer | consumer`: producer stdout streams into consumer stdin.
+ * Both children are tracked for cancellation. `stdout`/`stderr` and
+ * `succeeded` describe the consumer; `succeeded` also requires the producer
+ * to exit 0.
+ */
+export async function runPiped(
+  producer: { executable: string; args: string[] },
+  consumer: { executable: string; args: string[] },
+  options?: { env?: NodeJS.ProcessEnv; signal?: AbortSignal }
+): Promise<PipedProcessResult> {
+  const context = operationStorage.getStore();
+  const signal = options?.signal ?? context?.signal;
+  if (signal?.aborted) throw new OperationCancelledError();
+
+  const proc = spawn(producer.executable, producer.args, {
+    env: options?.env ?? process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
+  });
+  activeChildren.add(proc);
+  const abort = () => killProcessTree(proc);
+  signal?.addEventListener('abort', abort, { once: true });
+
+  const producerStderr: Buffer[] = [];
+  proc.stderr?.on('data', (chunk: Buffer) => producerStderr.push(chunk));
+  const producerDone = new Promise<number>((resolve, reject) => {
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      activeChildren.delete(proc);
+      signal?.removeEventListener('abort', abort);
+      resolve(code ?? 1);
+    });
+  });
+  // Keep a rejected producer from going unhandled while the consumer runs.
+  producerDone.catch(() => undefined);
+
+  let consumerResult: ProcessResult;
+  try {
+    consumerResult = await new Promise<ProcessResult>((resolve, reject) => {
+      spawnTracked(consumer.executable, consumer.args, { env: options?.env, signal, stdinStream: proc.stdout! }, (exitCode, stdout, stderr) => {
+        resolve({ exitCode, stdout: stdout.toString('utf-8'), stderr, succeeded: exitCode === 0 });
+      }, reject);
+    });
+  } catch (err) {
+    killProcessTree(proc);
+    throw err;
+  }
+
+  const producerExitCode = await producerDone;
+  if (signal?.aborted) throw new OperationCancelledError();
+  return {
+    ...consumerResult,
+    succeeded: consumerResult.succeeded && producerExitCode === 0,
+    producerExitCode,
+    producerStderr: Buffer.concat(producerStderr).toString('utf-8'),
+  };
 }
 
 /** True when `file` is an existing file we may execute. */
