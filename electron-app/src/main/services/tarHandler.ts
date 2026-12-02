@@ -4,6 +4,7 @@ import * as os from 'os';
 import { randomUUID } from 'crypto';
 import { run, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
 import { listWithSevenZip } from './sevenZipHandler';
+import { nativeCompressionLevel } from './compressionLevel';
 import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure } from './processError';
@@ -263,6 +264,7 @@ async function compressTarFile(
   level: number
 ): Promise<void> {
   const externalName = toolNameForFormat(format);
+  level = nativeCompressionLevel(format, level);
 
   if (!externalName) {
     // Built-in compressors (gz, bz2, xz)
@@ -289,21 +291,9 @@ async function compressTarFile(
     throw new Error(`${externalName} not found. Install it via Homebrew: brew install ${externalName}`);
   }
 
-  let args: string[];
-  switch (format) {
-    case 'tarBr': {
-      const brotliLevel = Math.min(11, level);
-      args = ['-q', String(brotliLevel), '-c', tarFile];
-      break;
-    }
-    case 'tarLz4': {
-      const lz4Level = Math.max(1, Math.min(12, level));
-      args = [`-${lz4Level}`, '-c', tarFile];
-      break;
-    }
-    default:
-      args = [`-${level}`, '-c', tarFile];
-  }
+  const args = format === 'tarBr'
+    ? ['-q', String(level), '-c', tarFile]
+    : [`-${level}`, '-c', tarFile];
 
   const result = await runToFile(toolPath, args, outputPath, { removeOnFailure: true });
   if (!result.succeeded) {

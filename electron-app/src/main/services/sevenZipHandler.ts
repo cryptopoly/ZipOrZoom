@@ -45,7 +45,7 @@ export const SevenZipHandler = {
 
     fs.mkdirSync(options.destination, { recursive: true });
 
-    const result = await run(tool, args);
+    const result = await run(tool, args, { env: parseableEnv() });
     throwIfPasswordProblem(result, options.password);
     if (!result.succeeded) {
       throw new Error(`Extraction failed: ${result.stderr}${result.stdout}`);
@@ -133,10 +133,9 @@ export const SevenZipHandler = {
     args.push(passwordSwitch(password));
     args.push('--', archivePath);
 
-    const result = await run(tool, args);
-    const output = result.stdout + result.stderr;
-    const success = result.succeeded && output.includes('Everything is Ok');
-    return { success, output };
+    // Exit code 0 means every entry decoded with a matching CRC.
+    const result = await run(tool, args, { env: parseableEnv() });
+    return { success: result.succeeded, output: result.stdout + result.stderr };
   },
 
   // ──────────────────────────────────────────────────────────
@@ -168,6 +167,11 @@ export const SevenZipHandler = {
 /**
  * Always pass -p so 7-Zip never prompts: an empty `-p` means "no password"
  * and makes encrypted archives fail fast instead of waiting on stdin.
+ *
+ * Passwords go on argv for every tool (7-Zip, unzip/zip, rar/unrar): none of
+ * them reads a password from a pipe or file non-interactively. Without `-p`,
+ * 7-Zip prompts on the controlling terminal, not on a stdin pipe we could
+ * feed. argv is visible to same-user processes (e.g. `ps`) while the tool runs.
  */
 function passwordSwitch(password?: string): string {
   return `-p${password ?? ''}`;
@@ -177,6 +181,8 @@ function throwIfPasswordProblem(
   result: { stdout: string; stderr: string },
   password?: string
 ): void {
+  // 7-Zip uses exit code 2 for every fatal error, so only the (never
+  // localised) message tells a password problem apart from corruption.
   const output = `${result.stdout}\n${result.stderr}`;
   if (/Wrong password|Cannot open encrypted archive|Data Error in encrypted file/.test(output)) {
     throw password ? new IncorrectPasswordError() : new PasswordRequiredError();

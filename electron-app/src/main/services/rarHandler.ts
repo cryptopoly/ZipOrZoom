@@ -148,10 +148,13 @@ export const RarHandler = {
     }
 
     // Archive comment
-    let commentFile: string | undefined;
+    // Private temp folder: a predictable name in the shared temp dir could be
+    // pre-created or symlinked by another user.
+    let commentDir: string | undefined;
     if (options.archiveComment) {
-      commentFile = path.join(os.tmpdir(), `ziporzoom_comment_${Date.now()}.txt`);
-      fs.writeFileSync(commentFile, options.archiveComment, 'utf-8');
+      commentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ziporzoom-comment-'));
+      const commentFile = path.join(commentDir, 'comment.txt');
+      fs.writeFileSync(commentFile, options.archiveComment, { encoding: 'utf-8', flag: 'wx' });
       args.push(`-z${commentFile}`);
     }
 
@@ -178,8 +181,8 @@ export const RarHandler = {
       }
     } finally {
       // Clean up temporary comment file
-      if (commentFile) {
-        try { fs.unlinkSync(commentFile); } catch { /* ignore */ }
+      if (commentDir) {
+        try { fs.rmSync(commentDir, { recursive: true, force: true }); } catch { /* ignore */ }
       }
     }
   },
@@ -214,12 +217,29 @@ export const RarHandler = {
   // ──────────────────────────────────────────────────────────
 
   async readComment(archivePath: string): Promise<string | null> {
-    const rarPath = getRarToolPath();
-    if (!rarPath) return null;
+    // `rar c` is the *add comment* command; read with 7-Zip's header listing
+    // or `rar cw` (write comment to a file) instead.
     try {
-      const result = await run(rarPath, ['c', '-z-', '--', archivePath]);
-      const comment = result.stdout.trim();
-      return comment || null;
+      const sevenZip = findSevenZip();
+      if (sevenZip) {
+        const result = await run(sevenZip, ['l', '-slt', '-p', '--', archivePath], { env: parseableEnv() });
+        const header = result.stdout.replace(/\r\n/g, '\n').split(/^-{10}$/m)[0];
+        // One-line comments print inline; multi-line ones inside `{` ... `}`.
+        const match = /^Comment = (?:\n\{\n([\s\S]*?)\n\}|(.*))$/m.exec(header);
+        return (match?.[1] ?? match?.[2] ?? '').trim() || null;
+      }
+
+      const rarPath = getRarToolPath();
+      if (!rarPath) return null;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ziporzoom-comment-'));
+      try {
+        const file = path.join(dir, 'comment.txt');
+        const result = await run(rarPath, ['cw', '-idq', '-y', '--', archivePath, file]);
+        if (!result.succeeded || !fs.existsSync(file)) return null;
+        return fs.readFileSync(file, 'utf-8').trim() || null;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     } catch {
       return null;
     }
