@@ -12,6 +12,7 @@ import {
   type ListItem,
 } from '../src/renderer/utils/listing';
 import { formatShortcut, formatSize, sizeBaseFor } from '../src/renderer/utils/format';
+import { toolbarFit, TOOLBAR_BUTTON_WIDTH, TOOLBAR_DIVIDER_WIDTH } from '../src/renderer/utils/toolbarFit';
 
 function item(path: string, extra: Partial<ListItem> = {}): ListItem {
   const isDirectory = path.endsWith('/');
@@ -108,4 +109,22 @@ test('shortcut hints use platform glyphs', () => {
   assert.equal(formatShortcut('CmdOrCtrl+O', false), 'Ctrl+O');
   assert.equal(formatShortcut('Shift+CmdOrCtrl+/', false), 'Ctrl+Shift+/');
   assert.equal(formatShortcut('Alt+CmdOrCtrl+E', true), '⌥⌘E');
+});
+
+test('toolbar drops low-priority buttons first and keeps room for More', () => {
+  const slots = [
+    { key: 'open', priority: 0, groupStart: false },
+    { key: 'add', priority: 1, groupStart: false },
+    { key: 'about', priority: 9, groupStart: true },
+    { key: 'hash', priority: 5, groupStart: false },
+  ];
+  const all = 4 * TOOLBAR_BUTTON_WIDTH + TOOLBAR_DIVIDER_WIDTH;
+  assert.deepEqual([...toolbarFit(slots, all)], ['open', 'add', 'about', 'hash']);
+  // One px short: About goes, More (divider + button) needs room too.
+  const fit = toolbarFit(slots, all - 1);
+  assert.equal(fit.has('about'), false);
+  assert.equal(fit.has('open') && fit.has('add'), true);
+  const widthUsed = [...fit].length * TOOLBAR_BUTTON_WIDTH + 2 * TOOLBAR_DIVIDER_WIDTH + TOOLBAR_BUTTON_WIDTH;
+  assert.ok(widthUsed <= all - 1);
+  assert.deepEqual([...toolbarFit(slots, 0)], []);
 });

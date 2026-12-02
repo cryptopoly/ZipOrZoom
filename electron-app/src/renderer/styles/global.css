@@ -421,6 +421,7 @@ tr.selected td {
   min-height: 52px;
   flex-shrink: 0;
   -webkit-app-region: drag;
+  overflow: hidden;
 }
 
 .toolbar-btn {
@@ -429,8 +430,9 @@ tr.selected td {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 4px 8px;
-  min-width: 48px;
+  padding: 4px 2px;
+  width: 50px;
+  flex-shrink: 0;
   height: 44px;
   border: none;
   border-radius: var(--radius-sm);
@@ -475,6 +477,7 @@ tr.selected td {
 
 .toolbar-btn .label {
   font-size: 10px;
+  white-space: nowrap;
   color: var(--text-secondary);
   line-height: 1;
 }
@@ -2143,6 +2146,7 @@ tr.selected td {
 /* Context menu */
 .context-menu {
   position: fixed;
+  -webkit-app-region: no-drag;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2154,6 +2158,7 @@ tr.selected td {
 
 .context-menu-item {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -2399,5 +2404,25 @@ tr.selected td {
 
   .archive-info-label {
     text-align: left;
+  }
+}
+
+/* Narrow windows (down to the 640 px minimum): drop the technical columns. */
+.th-button {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 760px) {
+  .file-list .col-method,
+  .file-list .col-crc,
+  .file-list tbody tr:not(.spacer-row) td:nth-child(3),
+  .file-list tbody tr:not(.spacer-row) td:nth-child(4) {
+    display: none;
+  }
+
+  .file-list .col-name {
+    width: 34%;
   }
 }
