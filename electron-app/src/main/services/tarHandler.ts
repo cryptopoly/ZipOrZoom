@@ -4,7 +4,7 @@ import * as os from 'os';
 import { randomUUID } from 'crypto';
 import { run, runRaw, findTool } from './processRunner';
 import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
-import { resolveArchiveSourceContext } from './archiveSourceContext';
+import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure } from './processError';
 
 const TAR_PATH = process.platform === 'win32' ? 'tar' : '/usr/bin/tar';
@@ -39,6 +39,14 @@ function toolNameForFormat(format: ArchiveFormat): string | null {
     case 'tarLz4': case 'lz4': return 'lz4';
     default: return null;
   }
+}
+
+/**
+ * bsdtar still interprets `-C dir` and `@archive` inside the file list even
+ * after `--`, so such inputs get a `./` prefix.
+ */
+function tarInputOperand(input: string): string {
+  return /^[-@]/.test(input) ? `./${input}` : input;
 }
 
 /**
@@ -99,7 +107,7 @@ export const TarHandler = {
 
     if (options.preservePermissions) args.push('-p');
     if (options.selectedPaths?.length) {
-      args.push(...options.selectedPaths);
+      args.push('--', ...options.selectedPaths.map(escapeGlobPattern));
     }
 
     const result = await run(TAR_PATH, args);
@@ -125,7 +133,7 @@ export const TarHandler = {
     if (needsExternalCompressor(format) || (format !== 'tar' && level !== 6)) {
       const tempTar = path.join(os.tmpdir(), `${randomUUID()}.tar`);
       try {
-        const tarArgs = ['-c', '-f', tempTar, '-C', sourceContext.cwd, ...sourceContext.inputs];
+        const tarArgs = ['-c', '-f', tempTar, '-C', sourceContext.cwd, '--', ...sourceContext.inputs.map(tarInputOperand)];
         const tarResult = await run(TAR_PATH, tarArgs);
         if (!tarResult.succeeded) {
           throw new Error(formatProcessFailure('Archive creation failed', tarResult));
@@ -138,7 +146,7 @@ export const TarHandler = {
       const args = ['-c', '-f', outputPath];
       const flag = compressionFlag(format);
       if (flag) args.unshift(flag);
-      args.push('-C', sourceContext.cwd, ...sourceContext.inputs);
+      args.push('-C', sourceContext.cwd, '--', ...sourceContext.inputs.map(tarInputOperand));
 
       const result = await run(TAR_PATH, args);
       if (!result.succeeded) {

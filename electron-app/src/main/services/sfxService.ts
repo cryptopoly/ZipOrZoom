@@ -94,7 +94,7 @@ async function createWindowsSfx(archivePath: string, outputPath?: string): Promi
 
     const result = await run(
       toolPath,
-      ['a', '-t7z', '-mx=9', '-sfx', targetPath, ...entries],
+      ['a', '-t7z', '-mx=9', '-sfx', '--', targetPath, ...entries],
       { cwd: extractDir }
     );
 

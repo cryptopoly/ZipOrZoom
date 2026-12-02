@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import { findTool, run } from './processRunner';
 import { SevenZipHandler } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
-import { resolveArchiveSourceContext } from './archiveSourceContext';
+import { resolveArchiveSourceContext, safePathOperand, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure } from './processError';
 
 function getUnzipPath(): string | null {
@@ -38,8 +38,8 @@ export const ZipHandler = {
 
     // Try zipinfo-style first for error detection
     const detectArgs: string[] = ['-ZTs'];
-    if (password) detectArgs.push('-P', password);
-    detectArgs.push(archivePath);
+    if (password) detectArgs.push(`-P${password}`);
+    detectArgs.push(safePathOperand(archivePath));
 
     const detectResult = await run(unzipPath, detectArgs);
 
@@ -64,8 +64,8 @@ export const ZipHandler = {
     }
 
     const args: string[] = ['-v'];
-    if (password) args.push('-P', password);
-    args.push(archivePath);
+    if (password) args.push(`-P${password}`);
+    args.push(safePathOperand(archivePath));
 
     const result = await run(unzipPath, args);
 
@@ -97,8 +97,8 @@ export const ZipHandler = {
 
     const args: string[] = [];
     if (options.overwriteExisting) args.push('-o');
-    if (options.password) args.push('-P', options.password);
-    args.push(archivePath);
+    if (options.password) args.push(`-P${options.password}`);
+    args.push(safePathOperand(archivePath));
     if (options.selectedPaths?.length) {
       args.push(...expandSelectedZipPaths(options.selectedPaths));
     }
@@ -159,7 +159,8 @@ export const ZipHandler = {
       args.push('-z');
     }
 
-    args.push(outputPath);
+    // zip only accepts `--` after the archive name
+    args.push(safePathOperand(outputPath), '--');
 
     const sourceContext = resolveArchiveSourceContext(sources);
     args.push(...sourceContext.inputs);
@@ -192,8 +193,8 @@ export const ZipHandler = {
     }
 
     const args: string[] = ['-t'];
-    if (password) args.push('-P', password);
-    args.push(archivePath);
+    if (password) args.push(`-P${password}`);
+    args.push(safePathOperand(archivePath));
 
     const result = await run(unzipPath, args);
     const success = result.succeeded && result.stdout.includes('No errors detected');
@@ -211,7 +212,7 @@ export const ZipHandler = {
     }
 
     try {
-      const result = await run(unzipPath, ['-z', archivePath]);
+      const result = await run(unzipPath, ['-z', safePathOperand(archivePath)]);
       if (!result.stdout) return null;
       const lines = result.stdout.split('\n').slice(1);
       const comment = lines.join('\n').trim();
@@ -225,9 +226,10 @@ export const ZipHandler = {
 function expandSelectedZipPaths(selectedPaths: string[]): string[] {
   const expanded = new Set<string>();
   for (const selectedPath of selectedPaths) {
-    expanded.add(selectedPath);
+    const literal = escapeGlobPattern(selectedPath);
+    expanded.add(literal);
     if (selectedPath.endsWith('/')) {
-      expanded.add(`${selectedPath}*`);
+      expanded.add(`${literal}*`);
     }
   }
   return [...expanded];
@@ -261,7 +263,7 @@ async function createWithSevenZip(
     args.push('-mem=AES256');
   }
 
-  args.push(outputPath);
+  args.push('--', outputPath);
 
   const sourceContext = resolveArchiveSourceContext(sources);
   args.push(...sourceContext.inputs);

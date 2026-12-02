@@ -29,7 +29,7 @@ export const SevenZipHandler = {
 
     const args: string[] = ['l', '-slt'];
     args.push(passwordSwitch(password));
-    args.push(archivePath);
+    args.push('--', archivePath);
 
     const result = await run(tool, args);
 
@@ -53,7 +53,8 @@ export const SevenZipHandler = {
     if (options.overwriteExisting) args.push('-aoa');
     args.push(passwordSwitch(options.password));
     args.push(`-o${options.destination}`);
-    args.push(archivePath);
+    // -spd: selected names are literal, never wildcards
+    args.push('-spd', '--', archivePath);
 
     if (options.selectedPaths?.length) {
       args.push(...options.selectedPaths);
@@ -125,7 +126,7 @@ export const SevenZipHandler = {
       args.push(`-mmt=${options.threadCount}`);
     }
 
-    args.push(outputPath);
+    args.push('--', outputPath);
 
     // Add source files relative to their parent dir
     const sourceContext = resolveArchiveSourceContext(sources);
@@ -147,7 +148,7 @@ export const SevenZipHandler = {
 
     const args: string[] = ['t'];
     args.push(passwordSwitch(password));
-    args.push(archivePath);
+    args.push('--', archivePath);
 
     const result = await run(tool, args);
     const output = result.stdout + result.stderr;

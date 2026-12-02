@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { run, findTool } from './processRunner';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
-import { resolveArchiveSourceContext } from './archiveSourceContext';
+import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure } from './processError';
 
 type RarTool = 'bsdtar' | 'unrar';
@@ -70,7 +70,7 @@ export const RarHandler = {
 
     if (tool.type === 'bsdtar') {
       const args = ['-x', '-f', archivePath, '-C', options.destination];
-      if (options.selectedPaths?.length) args.push(...options.selectedPaths);
+      if (options.selectedPaths?.length) args.push('--', ...options.selectedPaths.map(escapeGlobPattern));
       const result = await run(tool.path, args);
 
       if (!result.succeeded) {
@@ -144,7 +144,7 @@ export const RarHandler = {
     // Overwrite existing
     args.push('-o+');
 
-    args.push(outputPath);
+    args.push('--', outputPath);
 
     // Add sources relative to parent
     const sourceContext = resolveArchiveSourceContext(sources);
@@ -183,7 +183,7 @@ export const RarHandler = {
 
     const args: string[] = ['t'];
     if (password) args.push(`-p${password}`);
-    args.push(archivePath);
+    args.push('--', archivePath);
 
     const result = await run(tool.path, args);
     return { success: result.succeeded, output: result.stdout + result.stderr };
@@ -197,7 +197,7 @@ export const RarHandler = {
     const rarPath = getRarToolPath();
     if (!rarPath) return null;
     try {
-      const result = await run(rarPath, ['c', '-z-', archivePath]);
+      const result = await run(rarPath, ['c', '-z-', '--', archivePath]);
       const comment = result.stdout.trim();
       return comment || null;
     } catch {
@@ -219,7 +219,7 @@ export const RarHandler = {
 // ──────────────────────────────────────────────────────────
 
 async function lockArchiveWithRar(archivePath: string, rarPath: string): Promise<void> {
-  const result = await run(rarPath, ['k', archivePath]);
+  const result = await run(rarPath, ['k', '--', archivePath]);
   if (!result.succeeded) {
     throw new Error(formatProcessFailure('Failed to lock archive', result));
   }
@@ -233,7 +233,7 @@ async function extractWithUnrar(
   const args: string[] = ['x'];
   if (options.overwriteExisting) args.push('-o+');
   if (options.password) args.push(`-p${options.password}`);
-  args.push(archivePath);
+  args.push('--', archivePath);
   if (options.selectedPaths?.length) args.push(...options.selectedPaths);
   args.push(options.destination + '/');
 
@@ -278,7 +278,7 @@ async function listWithUnrar(
   } else {
     args.push('-p-'); // Assume no password (don't prompt)
   }
-  args.push(archivePath);
+  args.push('--', archivePath);
 
   const result = await run(unrarPath, args);
   if (!result.succeeded) {
