@@ -7,8 +7,12 @@ import { ThemeToggle } from './ThemeToggle';
 const defaultPrefs: Preferences = {
   defaultFormat: 'zip',
   compressionLevel: 6,
+  showHiddenFiles: true,
   extractToSubfolder: true,
   overwriteExisting: false,
+  confirmBeforeOverwrite: true,
+  deleteArchiveAfterExtraction: false,
+  preservePermissions: true,
   openAfterExtract: true,
   autoCheckUpdates: true,
   theme: 'dark',

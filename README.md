@@ -257,7 +257,7 @@ build-app.sh                # Local ad-hoc-signed build of the Swift app
 | Platform | Minimum Version |
 |----------|----------------|
 | **macOS** | 13 Ventura or later |
-| **Linux** | A distribution that runs Electron; the `.deb` depends on some older packages (`gconf2`, `libappindicator1`) that newer distributions no longer ship, so prefer the AppImage there |
+| **Linux** | A distribution that runs Electron. The AppImage updates itself; `.deb` installs are updated by downloading the new release |
 | **Windows** | Windows 10 or later |
 
 Minimum OS versions are not tested per release; these are the current best guess.
