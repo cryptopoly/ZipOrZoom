@@ -1,9 +1,10 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import { findTool, run } from './processRunner';
 import { SevenZipHandler } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
-import { resolveArchiveSourceContext } from './archiveSourceContext';
-import { formatProcessFailure } from './processError';
+import { resolveArchiveSourceContext, safePathOperand, escapeGlobPattern } from './archiveSourceContext';
+import { formatProcessFailure, SkippedExistingFilesError } from './processError';
 
 function getUnzipPath(): string | null {
   return process.platform === 'win32' ? findTool('unzip') : '/usr/bin/unzip';
@@ -11,6 +12,10 @@ function getUnzipPath(): string | null {
 
 function getZipPath(): string | null {
   return process.platform === 'win32' ? findTool('zip') : '/usr/bin/zip';
+}
+
+function getSevenZipEncryptionPath(): string | null {
+  return findTool('7zz') ?? findTool('7z') ?? findTool('7z.exe');
 }
 
 function getSevenZipFallbackPath(): string | null {
@@ -38,8 +43,8 @@ export const ZipHandler = {
 
     // Try zipinfo-style first for error detection
     const detectArgs: string[] = ['-ZTs'];
-    if (password) detectArgs.push('-P', password);
-    detectArgs.push(archivePath);
+    if (password) detectArgs.push(`-P${password}`);
+    detectArgs.push(safePathOperand(archivePath));
 
     const detectResult = await run(unzipPath, detectArgs);
 
@@ -64,8 +69,8 @@ export const ZipHandler = {
     }
 
     const args: string[] = ['-v'];
-    if (password) args.push('-P', password);
-    args.push(archivePath);
+    if (password) args.push(`-P${password}`);
+    args.push(safePathOperand(archivePath));
 
     const result = await run(unzipPath, args);
 
@@ -87,6 +92,11 @@ export const ZipHandler = {
   // ──────────────────────────────────────────────────────────
 
   async extract(archivePath: string, options: ExtractOptions): Promise<void> {
+    // unzip cannot decrypt AES; 7-Zip handles both AES and ZipCrypto
+    if (options.password && getSevenZipEncryptionPath()) {
+      return SevenZipHandler.extract(archivePath, options);
+    }
+
     const unzipPath = getUnzipPath();
     if (!unzipPath) {
       if (getSevenZipFallbackPath()) {
@@ -96,13 +106,17 @@ export const ZipHandler = {
     }
 
     const args: string[] = [];
-    if (options.overwriteExisting) args.push('-o');
-    if (options.password) args.push('-P', options.password);
-    args.push(archivePath);
-    if (options.selectedPaths?.length) {
-      args.push(...expandSelectedZipPaths(options.selectedPaths));
-    }
+    // -n: never overwrite (without it unzip prompts, stdin is closed, and it silently skips)
+    args.push(options.overwriteExisting ? '-o' : '-n');
+    if (options.password) args.push(`-P${options.password}`);
+    args.push(safePathOperand(archivePath));
+    const patterns = options.selectedPaths?.length ? expandSelectedZipPaths(options.selectedPaths) : [];
+    args.push(...patterns);
     args.push('-d', options.destination);
+
+    const skipped = options.overwriteExisting
+      ? []
+      : await findExistingZipEntries(unzipPath, archivePath, patterns, options.destination);
 
     fs.mkdirSync(options.destination, { recursive: true });
 
@@ -112,6 +126,9 @@ export const ZipHandler = {
     }
     if (!result.succeeded && result.exitCode !== 1) {
       throw new Error(`Extraction failed: ${result.stderr}`);
+    }
+    if (skipped.length > 0) {
+      throw new SkippedExistingFilesError(skipped);
     }
   },
 
@@ -125,6 +142,29 @@ export const ZipHandler = {
     options: CreateArchiveOptions
   ): Promise<void> {
     const zipPath = getZipPath();
+
+    // Encrypted ZIP is always AES-256 via 7-Zip; never fall back to ZipCrypto.
+    if (options.password) {
+      const sevenZipPath = getSevenZipEncryptionPath();
+      if (!sevenZipPath) {
+        throw new Error(
+          'Password-protected ZIP needs 7-Zip for AES-256 encryption. Install 7-Zip (brew install 7zip) or choose the 7z format.'
+        );
+      }
+      if (options.archiveComment && !zipPath) {
+        throw new Error('ZIP archive comments require the zip/unzip tools on this platform.');
+      }
+      await createWithSevenZip(outputPath, sources, { ...options, archiveComment: undefined }, sevenZipPath);
+      if (options.archiveComment && zipPath) {
+        const stdinData = Buffer.from(options.archiveComment + '\n', 'utf-8');
+        const result = await run(zipPath, ['-z', safePathOperand(outputPath)], { stdinData });
+        if (!result.succeeded) {
+          throw new Error(formatProcessFailure('Adding archive comment failed', result));
+        }
+      }
+      return;
+    }
+
     if (!zipPath) {
       const sevenZipFallbackPath = getSevenZipFallbackPath();
       if (sevenZipFallbackPath) {
@@ -136,9 +176,6 @@ export const ZipHandler = {
     const args: string[] = ['-r'];
     args.push(`-${options.compressionLevel}`);
 
-    if (options.password) {
-      args.push('--password', options.password);
-    }
     if (options.storeSymlinks) {
       args.push('-y');
     }
@@ -159,7 +196,8 @@ export const ZipHandler = {
       args.push('-z');
     }
 
-    args.push(outputPath);
+    // zip only accepts `--` after the archive name
+    args.push(safePathOperand(outputPath), '--');
 
     const sourceContext = resolveArchiveSourceContext(sources);
     args.push(...sourceContext.inputs);
@@ -183,6 +221,10 @@ export const ZipHandler = {
   // ──────────────────────────────────────────────────────────
 
   async test(archivePath: string, password?: string): Promise<{ success: boolean; output: string }> {
+    if (password && getSevenZipEncryptionPath()) {
+      return SevenZipHandler.test(archivePath, password);
+    }
+
     const unzipPath = getUnzipPath();
     if (!unzipPath) {
       if (getSevenZipFallbackPath()) {
@@ -192,8 +234,8 @@ export const ZipHandler = {
     }
 
     const args: string[] = ['-t'];
-    if (password) args.push('-P', password);
-    args.push(archivePath);
+    if (password) args.push(`-P${password}`);
+    args.push(safePathOperand(archivePath));
 
     const result = await run(unzipPath, args);
     const success = result.succeeded && result.stdout.includes('No errors detected');
@@ -211,7 +253,7 @@ export const ZipHandler = {
     }
 
     try {
-      const result = await run(unzipPath, ['-z', archivePath]);
+      const result = await run(unzipPath, ['-z', safePathOperand(archivePath)]);
       if (!result.stdout) return null;
       const lines = result.stdout.split('\n').slice(1);
       const comment = lines.join('\n').trim();
@@ -222,12 +264,29 @@ export const ZipHandler = {
   },
 };
 
+/** File entries (matching the unzip patterns) that already exist in the destination. */
+async function findExistingZipEntries(
+  unzipPath: string,
+  archivePath: string,
+  patterns: string[],
+  destination: string
+): Promise<string[]> {
+  const result = await run(unzipPath, ['-Z1', safePathOperand(archivePath), ...patterns]);
+  if (!result.succeeded) return [];
+  return result.stdout
+    .split('\n')
+    .map((line) => line.replace(/\r$/, ''))
+    .filter((name) => name && !name.endsWith('/'))
+    .filter((name) => fs.existsSync(path.join(destination, name)));
+}
+
 function expandSelectedZipPaths(selectedPaths: string[]): string[] {
   const expanded = new Set<string>();
   for (const selectedPath of selectedPaths) {
-    expanded.add(selectedPath);
+    const literal = escapeGlobPattern(selectedPath);
+    expanded.add(literal);
     if (selectedPath.endsWith('/')) {
-      expanded.add(`${selectedPath}*`);
+      expanded.add(`${literal}*`);
     }
   }
   return [...expanded];
@@ -260,8 +319,11 @@ async function createWithSevenZip(
     args.push(`-p${options.password}`);
     args.push('-mem=AES256');
   }
+  if (options.storeSymlinks) {
+    args.push('-snl');
+  }
 
-  args.push(outputPath);
+  args.push('--', outputPath);
 
   const sourceContext = resolveArchiveSourceContext(sources);
   args.push(...sourceContext.inputs);

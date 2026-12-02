@@ -15,3 +15,4 @@ electron-app/release/
 electron-app/build/native/
 electron-app/.env.local
 electron-app/env.local
+electron-app/.test-dist/

@@ -7,6 +7,7 @@ import { FORMAT_EXTENSIONS, detectFormat, type ArchiveFormat } from './types';
 import { ZipHandler } from './zipHandler';
 import { RarHandler } from './rarHandler';
 import { normalizeSelectedArchiveEntryPaths } from './archivePathSafety';
+import { safePathOperand, escapeGlobPattern } from './archiveSourceContext';
 
 export interface ToolStatusEntry {
   installed: boolean;
@@ -95,13 +96,15 @@ export const ArchiveWorkflowService = {
 
     let result;
     if (zipPath) {
-      result = await run(zipPath, ['-d', archivePath, ...normalizedItems]);
+      // Escape wildcards: zip's -nw is ignored for -d when no such file exists on disk
+      result = await run(zipPath, ['-d', safePathOperand(archivePath), '--', ...normalizedItems.map(escapeGlobPattern)]);
     } else {
       const sevenZipPath = getSevenZipPath();
       if (!sevenZipPath) {
         throw new Error('Deleting ZIP entries requires zip or 7-Zip to be installed.');
       }
-      result = await run(sevenZipPath, ['d', archivePath, ...normalizedItems]);
+      // -spd: entry names are literal, never wildcards
+      result = await run(sevenZipPath, ['d', '-spd', '--', archivePath, ...normalizedItems]);
     }
 
     if (!result.succeeded) {
@@ -164,7 +167,7 @@ export const ArchiveWorkflowService = {
     const outputPath = buildRepairedPath(archivePath);
 
     if (zipPath) {
-      const result = await run(zipPath, ['-FF', archivePath, '--out', outputPath]);
+      const result = await run(zipPath, ['-FF', safePathOperand(archivePath), '--out', outputPath]);
 
       if (!result.succeeded) {
         throw new Error(result.stderr || result.stdout || 'Failed to repair archive.');
@@ -393,7 +396,7 @@ async function repairZipWithSevenZip(
   fs.mkdirSync(recoveredDir, { recursive: true });
 
   try {
-    const extractResult = await run(sevenZipPath, ['x', '-y', archivePath, `-o${recoveredDir}`]);
+    const extractResult = await run(sevenZipPath, ['x', '-y', `-o${recoveredDir}`, '--', archivePath]);
     const recoveredItems = fs
       .readdirSync(recoveredDir)
       .map((name) => path.join(recoveredDir, name))

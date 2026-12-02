@@ -274,6 +274,9 @@ async function standaloneCompressorExtract(
     ? baseName.slice(0, -ext.length)
     : baseName + '.decompressed';
   const outputPath = path.join(options.destination, outputName);
+  if (!options.overwriteExisting && fs.existsSync(outputPath)) {
+    throw new Error(`${outputName} already exists in the destination and overwrite is off.`);
+  }
 
   const result = await runRaw(toolPath, ['-d', '-c', archivePath]);
   if (!result.succeeded) {

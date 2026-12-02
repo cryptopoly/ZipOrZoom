@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { ArchiveService } from './archiveService';
 import type { WatchRule, WatchActivity, CreateArchiveOptions } from './types';
@@ -24,6 +25,7 @@ try {
 const STORE_KEY = 'watchFolderRules';
 const DEBOUNCE_MS = 5000;
 const MAX_ACTIVITY = 50;
+const MAX_OWN_OUTPUTS = 200;
 
 interface WatcherEntry {
   watcher: import('chokidar').FSWatcher;
@@ -40,7 +42,9 @@ let storeInstance: RulesStoreInstance | null = null;
 function getStore(): RulesStoreInstance {
   if (storeInstance) return storeInstance;
 
-  if (Store) {
+  // Outside Electron (e.g. tests) electron-store would write to a stray
+  // per-user config dir, so keep rules in memory there.
+  if (Store && process.versions.electron) {
     const s = new Store({
       name: 'watch-folders',
       defaults: { [STORE_KEY]: [] },
@@ -61,6 +65,29 @@ function getStore(): RulesStoreInstance {
   return storeInstance;
 }
 
+function resolveReal(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/**
+ * Throws when the rule's archives would land inside the folder it watches,
+ * which would make every archive trigger another run forever.
+ */
+export function assertValidWatchRule(rule: WatchRule): void {
+  const folder = resolveReal(rule.folderPath);
+  const destination = resolveReal(rule.destinationPath ?? path.dirname(rule.folderPath));
+  const relative = path.relative(folder, destination);
+  const inside = relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+  if (inside) {
+    throw new Error('The destination folder cannot be inside the watched folder.');
+  }
+}
+
 /**
  * Watch folder service using chokidar.
  * Watches directories for changes and auto-archives them.
@@ -70,6 +97,9 @@ class WatchFolderServiceImpl {
   private watchers = new Map<string, WatcherEntry>();
   private _recentActivity: WatchActivity[] = [];
   private onActivityChange?: (activities: WatchActivity[]) => void;
+  private runningRules = new Set<string>();
+  private rerunRequested = new Set<string>();
+  private ownOutputs = new Set<string>();
 
   constructor() {
     // Start watching any enabled rules that are persisted
@@ -101,6 +131,7 @@ class WatchFolderServiceImpl {
   }
 
   addRule(rule: WatchRule): void {
+    assertValidWatchRule(rule);
     const rules = this.getRules();
     rules.push(rule);
     getStore().set(STORE_KEY, rules);
@@ -134,6 +165,7 @@ class WatchFolderServiceImpl {
     const rules = this.getRules();
     const idx = rules.findIndex((r) => r.id === rule.id);
     if (idx === -1) return;
+    assertValidWatchRule(rule);
 
     // Stop old watcher
     this.stopWatcher(rule.id);
@@ -177,7 +209,15 @@ class WatchFolderServiceImpl {
     // Stop existing watcher for this rule if any
     this.stopWatcher(rule.id);
 
+    try {
+      assertValidWatchRule(rule);
+    } catch (err) {
+      console.warn(`Watch rule ${rule.id} not started: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+
     const watcher = chokidar.watch(rule.folderPath, {
+      ignored: (filePath: string) => this.isIgnoredPath(filePath),
       ignoreInitial: true,
       depth: 99,
       persistent: true,
@@ -223,7 +263,36 @@ class WatchFolderServiceImpl {
   //  Archive trigger
   // ──────────────────────────────────────────────────────────
 
+  private isIgnoredPath(filePath: string): boolean {
+    return this.ownOutputs.has(path.resolve(filePath));
+  }
+
+  private rememberOwnOutput(outputPath: string): void {
+    this.ownOutputs.add(path.resolve(outputPath));
+    if (this.ownOutputs.size > MAX_OWN_OUTPUTS) {
+      const oldest = this.ownOutputs.values().next().value;
+      if (oldest !== undefined) this.ownOutputs.delete(oldest);
+    }
+  }
+
+  /** Runs never overlap per rule; triggers during a run queue one follow-up run. */
   private async triggerArchive(ruleId: string): Promise<void> {
+    if (this.runningRules.has(ruleId)) {
+      this.rerunRequested.add(ruleId);
+      return;
+    }
+    this.runningRules.add(ruleId);
+    try {
+      await this.runArchive(ruleId);
+    } finally {
+      this.runningRules.delete(ruleId);
+      if (this.rerunRequested.delete(ruleId)) {
+        void this.triggerArchive(ruleId);
+      }
+    }
+  }
+
+  private async runArchive(ruleId: string): Promise<void> {
     const rules = this.getRules();
     const rule = rules.find((r) => r.id === ruleId && r.isEnabled);
     if (!rule) return;
@@ -246,6 +315,7 @@ class WatchFolderServiceImpl {
     this.notifyActivityChange();
 
     try {
+      assertValidWatchRule(rule);
       const dest = rule.destinationPath ?? path.dirname(rule.folderPath);
       const timestamp = formatCompactTimestamp(new Date());
       const ext = FORMAT_EXTENSIONS[rule.outputFormat]?.[0] ?? rule.outputFormat;
@@ -257,6 +327,7 @@ class WatchFolderServiceImpl {
         compressionLevel: rule.compressionLevel,
       };
 
+      this.rememberOwnOutput(outputPath);
       await ArchiveService.create(outputPath, [rule.folderPath], options);
       this.updateActivity(activityId, 'success', outputPath);
     } catch (err) {
