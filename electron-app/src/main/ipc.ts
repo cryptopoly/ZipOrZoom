@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell, app, BrowserWindow, nativeImage } from 'electron';
+import { ipcMain, dialog, shell, app, BrowserWindow, nativeImage, type IpcMainInvokeEvent } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ArchiveService } from './services/archiveService';
@@ -19,7 +19,8 @@ import { ToolInstallService } from './services/toolInstallService';
 import { CompressionEstimateService } from './services/compressionEstimateService';
 import { DuplicateDetectionService } from './services/duplicateDetectionService';
 import { DefaultArchiveHandlerService } from './services/defaultArchiveHandlerService';
-import { findTool } from './services/processRunner';
+import { findTool, runWithOperation } from './services/processRunner';
+import { isLaunchablePath, isTrustedAppUrl, type AppUrlConfig } from './security';
 import {
   detectFormat,
   FORMAT_DISPLAY_NAMES,
@@ -35,13 +36,25 @@ import {
  * Register all IPC handlers for main process <-> renderer communication.
  * Call once from the main process after app is ready.
  */
-export function registerIpcHandlers(): void {
+export function registerIpcHandlers(appUrls: AppUrlConfig): void {
+  // Every handler checks that the caller is the app's own page.
+  const handle = (
+    channel: string,
+    listener: (event: IpcMainInvokeEvent, ...args: any[]) => unknown
+  ) => {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!isTrustedAppUrl(event.senderFrame?.url, appUrls)) {
+        throw new Error(`Blocked IPC call to ${channel} from an untrusted sender.`);
+      }
+      return listener(event, ...args);
+    });
+  };
 
   // ──────────────────────────────────────────────────────────
   //  Archive operations
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('archive:list', async (_event, archivePath: string, password?: string) => {
+  handle('archive:list', async (_event, archivePath: string, password?: string) => {
     const items = await ArchiveService.listContents(archivePath, password);
     RecentArchiveStore.recordOpen(archivePath);
     const comment = await ArchiveWorkflowService.readArchiveComment(archivePath);
@@ -52,12 +65,17 @@ export function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('archive:extract', async (_event, archivePath: string, options: ExtractOptions) => {
-    await ArchiveService.extract(archivePath, options);
+  handle('archive:extract', async (event, archivePath: string, options: ExtractOptions) => {
+    await runTrackedOperation(event, 'Extracting', () => ArchiveService.extract(archivePath, options));
+    await handlePostExtract(event, archivePath, options);
   });
 
-  ipcMain.handle('archive:create', async (_event, outputPath: string, sources: string[], options: CreateArchiveOptions) => {
-    await ArchiveService.create(outputPath, sources, options);
+  handle('archive:cancel', (event) => {
+    return cancelOperations(event.sender.id);
+  });
+
+  handle('archive:create', async (event, outputPath: string, sources: string[], options: CreateArchiveOptions) => {
+    await runTrackedOperation(event, 'Compressing', () => ArchiveService.create(outputPath, sources, options));
     const splitPaths = options.splitSizeBytes
       ? await SplitArchiveService.split(outputPath, options.splitSizeBytes)
       : undefined;
@@ -67,31 +85,47 @@ export function registerIpcHandlers(): void {
     return { outputPath, splitPaths, sfxPath };
   });
 
-  ipcMain.handle('archive:estimateCreateSize', async (_event, sourcePaths: string[], level: number) => {
+  handle('archive:estimateCreateSize', async (_event, sourcePaths: string[], level: number) => {
     return CompressionEstimateService.estimate(sourcePaths, level);
   });
 
-  ipcMain.handle('archive:findDuplicates', async (_event, sourcePaths: string[]) => {
+  handle('archive:findDuplicates', async (_event, sourcePaths: string[]) => {
     return DuplicateDetectionService.findDuplicates(sourcePaths);
   });
 
-  ipcMain.handle('archive:delete', async (_event, archivePath: string, items: string[]) => {
+  handle('archive:delete', async (_event, archivePath: string, items: string[]) => {
     await ArchiveWorkflowService.deleteItemsFromArchive(archivePath, items);
   });
 
-  ipcMain.handle('archive:test', async (_event, archivePath: string, password?: string) => {
+  handle('archive:test', async (_event, archivePath: string, password?: string) => {
     return ArchiveService.test(archivePath, password);
   });
 
-  ipcMain.handle('archive:viewFile', async (_event, archivePath: string, itemPath: string) => {
+  handle('archive:viewFile', async (event, archivePath: string, itemPath: string) => {
     const extractedPath = await ArchiveWorkflowService.extractItemForViewing(archivePath, itemPath);
+    if (isLaunchablePath(itemPath) || isLaunchablePath(extractedPath)) {
+      // Opening this could run code. Never launch it; offer to reveal it instead.
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const choice = await showMessageBox(window, {
+        type: 'warning',
+        message: `"${path.basename(extractedPath)}" can run code on your computer.`,
+        detail: 'ZipOrZoom will not open executable or launchable files from an archive. You can reveal the extracted copy in your file manager instead.',
+        buttons: ['Show in Folder', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (choice.response === 0) {
+        shell.showItemInFolder(extractedPath);
+      }
+      return;
+    }
     const openResult = await shell.openPath(extractedPath);
     if (openResult) {
       throw new Error(openResult);
     }
   });
 
-  ipcMain.handle('archive:startDrag', async (event, archivePath: string, itemPaths: string[], password?: string) => {
+  handle('archive:startDrag', async (event, archivePath: string, itemPaths: string[], password?: string) => {
     const dragPaths = await ArchiveWorkflowService.extractItemsForDrag(archivePath, itemPaths, password);
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window) {
@@ -110,7 +144,7 @@ export function registerIpcHandlers(): void {
     });
   });
 
-  ipcMain.handle('archive:rezip', async (_event, archivePath: string, format: string, level: number) => {
+  handle('archive:rezip', async (_event, archivePath: string, format: string, level: number) => {
     const outputPath = await ArchiveWorkflowService.recompressArchive(
       archivePath,
       toServiceFormat(format),
@@ -120,22 +154,22 @@ export function registerIpcHandlers(): void {
     return outputPath;
   });
 
-  ipcMain.handle('archive:repair', async (_event, archivePath: string) => {
+  handle('archive:repair', async (_event, archivePath: string) => {
     const result = await ArchiveWorkflowService.repairArchive(archivePath);
     RecentArchiveStore.recordOpen(result.outputPath);
     HealthStore.addMany([result.outputPath]);
     return result;
   });
 
-  ipcMain.handle('archive:lock', async (_event, archivePath: string) => {
+  handle('archive:lock', async (_event, archivePath: string) => {
     await ArchiveWorkflowService.lockArchive(archivePath);
   });
 
-  ipcMain.handle('archive:split', async (_event, archivePath: string, splitSizeBytes: number) => {
+  handle('archive:split', async (_event, archivePath: string, splitSizeBytes: number) => {
     return SplitArchiveService.split(archivePath, splitSizeBytes);
   });
 
-  ipcMain.handle('archive:createSfx', async (_event, archivePath: string, title?: string) => {
+  handle('archive:createSfx', async (_event, archivePath: string, title?: string) => {
     const outputPath = await SfxService.createSfx(archivePath, title);
     RecentArchiveStore.recordOpen(outputPath);
     return outputPath;
@@ -145,7 +179,7 @@ export function registerIpcHandlers(): void {
   //  Hash / Checksum
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('hash:compute', async (_event, filePaths: string[], algorithms: string[]) => {
+  handle('hash:compute', async (_event, filePaths: string[], algorithms: string[]) => {
     return HashService.computeHashes(filePaths, algorithms);
   });
 
@@ -153,7 +187,7 @@ export function registerIpcHandlers(): void {
   //  Archive Diff
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('diff:compare', async (_event, leftPath: string, rightPath: string) => {
+  handle('diff:compare', async (_event, leftPath: string, rightPath: string) => {
     return DiffService.diff(leftPath, rightPath);
   });
 
@@ -161,11 +195,11 @@ export function registerIpcHandlers(): void {
   //  Benchmark
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('benchmark:getSystemInfo', () => {
+  handle('benchmark:getSystemInfo', () => {
     return BenchmarkService.getSystemInfo();
   });
 
-  ipcMain.handle('benchmark:run', async (event, options: {
+  handle('benchmark:run', async (event, options: {
     formats: Array<'zip' | 'tarGz' | 'tarBz2' | 'tarXz'>;
     levels?: number[];
     dataSizeMB: number;
@@ -184,7 +218,7 @@ export function registerIpcHandlers(): void {
   //  Batch operations
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('batch:run', async (_event, operation: 'test' | 'extract' | 'delete', archives: string[], destination?: string) => {
+  handle('batch:run', async (_event, operation: 'test' | 'extract' | 'delete', archives: string[], destination?: string) => {
     await ArchiveWorkflowService.runBatchOperation(operation, archives, destination);
   });
 
@@ -192,23 +226,23 @@ export function registerIpcHandlers(): void {
   //  Presets
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('presets:getAll', () => {
+  handle('presets:getAll', () => {
     return PresetStore.getAll();
   });
 
-  ipcMain.handle('presets:add', (_event, preset: CompressionPreset) => {
+  handle('presets:add', (_event, preset: CompressionPreset) => {
     PresetStore.add(preset);
   });
 
-  ipcMain.handle('presets:update', (_event, preset: CompressionPreset) => {
+  handle('presets:update', (_event, preset: CompressionPreset) => {
     PresetStore.update(preset);
   });
 
-  ipcMain.handle('presets:delete', (_event, id: string) => {
+  handle('presets:delete', (_event, id: string) => {
     PresetStore.delete(id);
   });
 
-  ipcMain.handle('presets:resetDefaults', () => {
+  handle('presets:resetDefaults', () => {
     PresetStore.resetToDefaults();
     return PresetStore.getAll();
   });
@@ -217,11 +251,11 @@ export function registerIpcHandlers(): void {
   //  Update service
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('update:check', async (_event, serverURL: string) => {
+  handle('update:check', async (_event, serverURL: string) => {
     return UpdateService.checkForUpdate(serverURL);
   });
 
-  ipcMain.handle('update:download', async (event, manifest, _options) => {
+  handle('update:download', async (event, manifest, _options) => {
     return UpdateService.downloadUpdate(manifest, (fraction: number) => {
       event.sender.send('update:progress', {
         percent: Math.round(fraction * 100),
@@ -230,7 +264,7 @@ export function registerIpcHandlers(): void {
     });
   });
 
-  ipcMain.handle('update:install', async () => {
+  handle('update:install', async () => {
     await UpdateService.installDownloadedUpdate();
   });
 
@@ -238,21 +272,21 @@ export function registerIpcHandlers(): void {
   //  Watch Folders
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('watch:getRules', () => {
+  handle('watch:getRules', () => {
     return WatchFolderService.getRules().map(toRendererWatchRule);
   });
 
-  ipcMain.handle('watch:addRule', (_event, inputRule) => {
+  handle('watch:addRule', (_event, inputRule) => {
     const rule = toServiceWatchRule(inputRule);
     WatchFolderService.addRule(rule);
     return toRendererWatchRule(rule);
   });
 
-  ipcMain.handle('watch:deleteRule', (_event, ruleId: string) => {
+  handle('watch:deleteRule', (_event, ruleId: string) => {
     WatchFolderService.deleteRule(ruleId);
   });
 
-  ipcMain.handle('watch:toggleRule', (_event, ruleId: string, enabled?: boolean) => {
+  handle('watch:toggleRule', (_event, ruleId: string, enabled?: boolean) => {
     const existing = WatchFolderService.getRules().find((rule) => rule.id === ruleId);
     if (!existing) return null;
 
@@ -265,13 +299,13 @@ export function registerIpcHandlers(): void {
     );
   });
 
-  ipcMain.handle('watch:updateRule', (_event, inputRule) => {
+  handle('watch:updateRule', (_event, inputRule) => {
     const rule = toServiceWatchRule(inputRule);
     WatchFolderService.updateRule(rule);
     return toRendererWatchRule(rule);
   });
 
-  ipcMain.handle('watch:getActivity', () => {
+  handle('watch:getActivity', () => {
     return WatchFolderService.recentActivity.map(toRendererWatchActivity);
   });
 
@@ -279,21 +313,21 @@ export function registerIpcHandlers(): void {
   //  Recent archives / history
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('history:get', () => {
+  handle('history:get', () => {
     return RecentArchiveStore.getAll();
   });
 
-  ipcMain.handle('history:remove', (_event, archivePath: string) => {
+  handle('history:remove', (_event, archivePath: string) => {
     RecentArchiveStore.remove(archivePath);
     return RecentArchiveStore.getAll();
   });
 
-  ipcMain.handle('history:clear', () => {
+  handle('history:clear', () => {
     RecentArchiveStore.clear();
     return [];
   });
 
-  ipcMain.handle('history:getTimeline', async (_event, archivePath: string) => {
+  handle('history:getTimeline', async (_event, archivePath: string) => {
     return ArchiveVersionService.findVersions(archivePath);
   });
 
@@ -301,11 +335,11 @@ export function registerIpcHandlers(): void {
   //  Preferences
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('preferences:get', () => {
+  handle('preferences:get', () => {
     return PreferencesStore.get();
   });
 
-  ipcMain.handle('preferences:save', (_event, prefs: Record<string, unknown>) => {
+  handle('preferences:save', (_event, prefs: Record<string, unknown>) => {
     return PreferencesStore.save(prefs);
   });
 
@@ -313,33 +347,33 @@ export function registerIpcHandlers(): void {
   //  Health dashboard
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('health:getEntries', () => {
+  handle('health:getEntries', () => {
     return HealthStore.getAll(RecentArchiveStore.getAll());
   });
 
-  ipcMain.handle('health:addEntries', (_event, archivePaths: string[]) => {
+  handle('health:addEntries', (_event, archivePaths: string[]) => {
     return HealthStore.addMany(archivePaths);
   });
 
-  ipcMain.handle('health:removeEntry', (_event, archivePath: string) => {
+  handle('health:removeEntry', (_event, archivePath: string) => {
     return HealthStore.remove(archivePath);
   });
 
-  ipcMain.handle('health:toggleEntry', (_event, archivePath: string, enabled?: boolean) => {
+  handle('health:toggleEntry', (_event, archivePath: string, enabled?: boolean) => {
     return HealthStore.toggle(archivePath, enabled);
   });
 
-  ipcMain.handle('health:checkOne', async (_event, archivePath: string) => {
+  handle('health:checkOne', async (_event, archivePath: string) => {
     return checkHealthEntry(archivePath);
   });
 
-  ipcMain.handle('health:checkAll', async () => {
+  handle('health:checkAll', async () => {
     const entries = HealthStore.getAll(RecentArchiveStore.getAll()).filter((entry) => entry.enabled);
     await Promise.all(entries.map((entry) => checkHealthEntry(entry.path)));
     return HealthStore.getAll();
   });
 
-  ipcMain.handle('health:recompressEntry', async (_event, archivePath: string, format: string, level: number) => {
+  handle('health:recompressEntry', async (_event, archivePath: string, format: string, level: number) => {
     const outputPath = await ArchiveWorkflowService.recompressArchive(
       archivePath,
       toServiceFormat(format),
@@ -354,7 +388,7 @@ export function registerIpcHandlers(): void {
   //  Dialog helpers
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('dialog:openFile', async (_event, options?: Electron.OpenDialogOptions) => {
+  handle('dialog:openFile', async (_event, options?: Electron.OpenDialogOptions) => {
     const win = BrowserWindow.getFocusedWindow();
     const defaultOptions: Electron.OpenDialogOptions = {
       properties: ['openFile'],
@@ -376,7 +410,7 @@ export function registerIpcHandlers(): void {
     return dialog.showOpenDialog(defaultOptions);
   });
 
-  ipcMain.handle('dialog:openDirectory', async () => {
+  handle('dialog:openDirectory', async () => {
     const win = BrowserWindow.getFocusedWindow();
     const options: Electron.OpenDialogOptions = {
       properties: ['openDirectory', 'createDirectory'],
@@ -387,7 +421,7 @@ export function registerIpcHandlers(): void {
     return dialog.showOpenDialog(options);
   });
 
-  ipcMain.handle('dialog:saveFile', async (_event, options?: Electron.SaveDialogOptions) => {
+  handle('dialog:saveFile', async (_event, options?: Electron.SaveDialogOptions) => {
     const win = BrowserWindow.getFocusedWindow();
     const defaultOptions: Electron.SaveDialogOptions = {
       filters: [
@@ -412,23 +446,15 @@ export function registerIpcHandlers(): void {
   //  Shell operations
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('shell:openPath', async (_event, filePath: string) => {
-    return shell.openPath(filePath);
-  });
-
-  ipcMain.handle('shell:showInFolder', (_event, filePath: string) => {
+  handle('shell:showInFolder', (_event, filePath: string) => {
     shell.showItemInFolder(filePath);
   });
 
-  ipcMain.handle('shell:openInTerminal', async (_event, filePath: string) => {
+  handle('shell:openInTerminal', async (_event, filePath: string) => {
     openTerminal(filePath);
   });
 
-  ipcMain.handle('filesystem:deletePath', async (_event, targetPath: string) => {
-    await fs.promises.rm(targetPath, { recursive: true, force: true });
-  });
-
-  ipcMain.handle('filesystem:pathExists', async (_event, targetPath: string) => {
+  handle('filesystem:pathExists', async (_event, targetPath: string) => {
     try {
       await fs.promises.access(targetPath);
       return true;
@@ -441,15 +467,15 @@ export function registerIpcHandlers(): void {
   //  App info
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('app:getVersion', () => {
+  handle('app:getVersion', () => {
     return app.getVersion();
   });
 
-  ipcMain.handle('app:getPlatform', () => {
+  handle('app:getPlatform', () => {
     return process.platform;
   });
 
-  ipcMain.handle('app:setAsDefaultArchiveHandler', async () => {
+  handle('app:setAsDefaultArchiveHandler', async () => {
     return DefaultArchiveHandlerService.setAsDefault();
   });
 
@@ -457,17 +483,110 @@ export function registerIpcHandlers(): void {
   //  External tools
   // ──────────────────────────────────────────────────────────
 
-  ipcMain.handle('tools:status', () => {
+  handle('tools:status', () => {
     return ArchiveWorkflowService.getToolStatus();
   });
 
-  ipcMain.handle('tools:install', async (_event, name: string) => {
+  handle('tools:install', async (_event, name: string) => {
     const message = await ToolInstallService.install(name);
     return {
       message,
       status: ArchiveWorkflowService.getToolStatus(),
     };
   });
+}
+
+// ──────────────────────────────────────────────────────────
+//  Long-running operations: progress + cancel
+// ──────────────────────────────────────────────────────────
+
+const activeOperations = new Map<number, Set<AbortController>>();
+
+async function runTrackedOperation<T>(
+  event: IpcMainInvokeEvent,
+  label: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const sender = event.sender;
+  const senderId = sender.id;
+  const controller = new AbortController();
+  const operations = activeOperations.get(senderId) ?? new Set<AbortController>();
+  operations.add(controller);
+  activeOperations.set(senderId, operations);
+
+  // percent < 0 means indeterminate (tool gives no progress output).
+  const sendProgress = (percent: number, message: string) => {
+    if (!sender.isDestroyed()) {
+      sender.send('progress', { percent, message });
+    }
+  };
+  sendProgress(-1, `${label}...`);
+
+  try {
+    return await runWithOperation(
+      {
+        signal: controller.signal,
+        onProgress: (percent) => sendProgress(percent, `${label}... ${percent}%`),
+      },
+      fn
+    );
+  } finally {
+    operations.delete(controller);
+    if (operations.size === 0) {
+      activeOperations.delete(senderId);
+    }
+  }
+}
+
+function cancelOperations(senderId: number): number {
+  const operations = activeOperations.get(senderId);
+  if (!operations) return 0;
+  const count = operations.size;
+  for (const controller of operations) {
+    controller.abort();
+  }
+  return count;
+}
+
+function showMessageBox(window: BrowserWindow | null, options: Electron.MessageBoxOptions) {
+  return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+}
+
+/**
+ * Post-extract actions run in main on paths main just used, so the renderer
+ * never needs a generic open/delete capability.
+ */
+async function handlePostExtract(event: IpcMainInvokeEvent, archivePath: string, options: ExtractOptions) {
+  const prefs = PreferencesStore.get();
+  const window = BrowserWindow.fromWebContents(event.sender);
+
+  if (prefs.openAfterExtract) {
+    try {
+      const destination = path.resolve(options.destination);
+      if (fs.statSync(destination).isDirectory() && !isLaunchablePath(destination)) {
+        await shell.openPath(destination);
+      } else {
+        shell.showItemInFolder(destination);
+      }
+    } catch {
+      // Destination vanished; nothing to open.
+    }
+  }
+
+  // Only offer to delete after a full extraction, and only with a native confirm.
+  if (prefs.deleteArchiveAfterExtraction && !options.selectedPaths?.length && detectFormat(archivePath)) {
+    const choice = await showMessageBox(window, {
+      type: 'warning',
+      message: `Move "${path.basename(archivePath)}" to the Trash?`,
+      detail: 'Extraction finished. Your preferences say to delete the archive afterwards. You can restore it from the Trash.',
+      buttons: ['Move to Trash', 'Keep Archive'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (choice.response === 0) {
+      await shell.trashItem(path.resolve(archivePath));
+    }
+  }
 }
 
 function toRendererArchiveItem(item: ServiceArchiveItem) {

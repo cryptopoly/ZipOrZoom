@@ -12,18 +12,18 @@ const api = {
 
   extractAll(archivePath: string, destination: string, password?: string) {
     return getExtractionOptions(archivePath, destination, password).then((options) =>
-      ipcRenderer.invoke('archive:extract', archivePath, options).then(async () => {
-        await handlePostExtract(archivePath, options.destination);
-      })
+      ipcRenderer.invoke('archive:extract', archivePath, options)
     );
   },
 
   extractSelected(archivePath: string, items: string[], destination: string, password?: string) {
     return getExtractionOptions(archivePath, destination, password, items).then((options) =>
-      ipcRenderer.invoke('archive:extract', archivePath, options).then(async () => {
-        await handlePostExtract(archivePath, options.destination);
-      })
+      ipcRenderer.invoke('archive:extract', archivePath, options)
     );
+  },
+
+  cancelOperation(): Promise<number> {
+    return ipcRenderer.invoke('archive:cancel');
   },
 
   testArchive(archivePath: string, password?: string) {
@@ -257,10 +257,6 @@ const api = {
     return ipcRenderer.invoke('shell:openInTerminal', path);
   },
 
-  deletePath(path: string) {
-    return ipcRenderer.invoke('filesystem:deletePath', path);
-  },
-
   pathExists(path: string) {
     return ipcRenderer.invoke('filesystem:pathExists', path);
   },
@@ -476,21 +472,6 @@ async function getExtractionOptions(
     preservePermissions: prefs.preservePermissions ?? true,
     selectedPaths,
   };
-}
-
-async function handlePostExtract(archivePath: string, destination: string) {
-  const prefs = await ipcRenderer.invoke('preferences:get') as {
-    openAfterExtract?: boolean;
-    deleteArchiveAfterExtraction?: boolean;
-  };
-
-  if (prefs.openAfterExtract) {
-    await ipcRenderer.invoke('shell:openPath', destination);
-  }
-
-  if (prefs.deleteArchiveAfterExtraction) {
-    await ipcRenderer.invoke('filesystem:deletePath', archivePath);
-  }
 }
 
 function joinExtractDestination(destination: string, archivePath: string): string {

@@ -3,12 +3,16 @@ import * as path from 'path';
 import { registerIpcHandlers } from './ipc';
 import { WatchFolderService } from './services/watchFolderService';
 import { ArchiveWorkflowService } from './services/archiveWorkflowService';
+import { killAllChildren } from './services/processRunner';
+import { isTrustedAppUrl, type AppUrlConfig } from './security';
 
 let mainWindow: BrowserWindow | null = null;
 const pendingOpenPaths: string[] = [];
 
 const isDev = !app.isPackaged;
 const devServerURL = process.env['VITE_DEV_SERVER_URL'] ?? 'http://localhost:5173';
+const indexFilePath = path.join(__dirname, '..', 'renderer', 'index.html');
+const appUrls: AppUrlConfig = { isDev, devServerURL, indexFilePath };
 
 app.enableSandbox();
 
@@ -55,8 +59,7 @@ function createWindow(): void {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
     // Load built files
-    const indexPath = path.join(__dirname, '..', 'renderer', 'index.html');
-    mainWindow.loadFile(indexPath);
+    mainWindow.loadFile(indexFilePath);
   }
 }
 
@@ -217,7 +220,6 @@ function buildMenu(): void {
         },
         {
           label: 'Flat View',
-          accelerator: 'Shift+CmdOrCtrl+L',
           click: () => mainWindow?.webContents.send('menu:toggleFlatView'),
         },
       ],
@@ -364,21 +366,8 @@ function buildMenu(): void {
 }
 
 function isAllowedAppNavigation(targetURL: string): boolean {
-  if (targetURL === 'about:blank') {
-    return true;
-  }
-
-  if (isDev) {
-    try {
-      const target = new URL(targetURL);
-      const devOrigin = new URL(devServerURL).origin;
-      return target.origin === devOrigin;
-    } catch {
-      return false;
-    }
-  }
-
-  return targetURL.startsWith('file://');
+  // Dev: the Vite origin. Production: only the packaged index.html.
+  return isTrustedAppUrl(targetURL, appUrls);
 }
 
 function registerSecurityPolicies(): void {
@@ -400,7 +389,7 @@ function registerSecurityPolicies(): void {
 
 app.whenReady().then(() => {
   registerSecurityPolicies();
-  registerIpcHandlers();
+  registerIpcHandlers(appUrls);
   buildMenu();
   createWindow();
   flushPendingOpenPaths();
@@ -437,5 +426,6 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   WatchFolderService.stopAll();
+  killAllChildren();
   ArchiveWorkflowService.cleanupTemporaryDragExports();
 });
