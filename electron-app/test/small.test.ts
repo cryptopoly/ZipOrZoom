@@ -30,9 +30,9 @@ for (const level of [10, -1, 2.5, Number.NaN]) {
 }
 
 const levelZeroCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
-  { format: 'bz2', ext: 'bz2', skip: false },
-  { format: 'tarBz2', ext: 'tar.bz2', skip: false },
-  { format: 'gz', ext: 'gz', skip: false },
+  { format: 'bz2', ext: 'bz2', skip: needs('bzip2') },
+  { format: 'tarBz2', ext: 'tar.bz2', skip: needs('bzip2') },
+  { format: 'gz', ext: 'gz', skip: needs('gzip') },
   { format: 'zst', ext: 'zst', skip: needs('zstd') },
   { format: 'lz4', ext: 'lz4', skip: needs('lz4') },
 ];
@@ -47,8 +47,8 @@ for (const { format, ext, skip } of levelZeroCases) {
 }
 
 const sizeCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
-  { format: 'gz', ext: 'gz', skip: false },
-  { format: 'xz', ext: 'xz', skip: false },
+  { format: 'gz', ext: 'gz', skip: needs('gzip') },
+  { format: 'xz', ext: 'xz', skip: needs('xz') },
   { format: 'zst', ext: 'zst', skip: needs('zstd') },
 ];
 

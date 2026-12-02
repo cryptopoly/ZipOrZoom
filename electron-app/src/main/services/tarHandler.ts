@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
+import { execFileSync } from 'child_process';
 import { run, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
 import { listWithSevenZip } from './sevenZipHandler';
 import { nativeCompressionLevel } from './compressionLevel';
@@ -10,6 +11,23 @@ import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceC
 import { formatProcessFailure } from './processError';
 
 const TAR_PATH = process.platform === 'win32' ? 'tar' : '/usr/bin/tar';
+
+let gnuTar: boolean | undefined;
+
+/**
+ * True when the system tar is GNU tar (most Linux distributions). macOS and
+ * Windows ship bsdtar, whose flags and name matching differ.
+ */
+function isGnuTar(): boolean {
+  if (gnuTar === undefined) {
+    try {
+      gnuTar = /GNU tar/.test(execFileSync(TAR_PATH, ['--version'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+    } catch {
+      gnuTar = false;
+    }
+  }
+  return gnuTar;
+}
 
 function compressionFlag(format: ArchiveFormat): string | null {
   switch (format) {
@@ -32,11 +50,26 @@ function externalCompressor(format: ArchiveFormat): string | null {
 
 /**
  * bsdtar runs --use-compress-program as given, so reading needs an explicit
- * decompress-to-stdout command (plain `zstd` would try to compress).
+ * decompress-to-stdout command (plain `zstd` would try to compress). GNU tar
+ * adds `-d` itself and rejects a second one from brotli.
  */
 function decompressProgram(compressor: string): string {
   const program = /\s/.test(compressor) ? `"${compressor}"` : compressor;
-  return `${program} -d -c`;
+  return isGnuTar() ? program : `${program} -d -c`;
+}
+
+/** Entry names exactly as stored, read with GNU tar (`readArgs`: its decompression flags). */
+async function gnuStoredNames(archivePath: string, readArgs: string[]): Promise<Set<string>> {
+  const result = await run(TAR_PATH, [...readArgs, '-t', '--quoting-style=literal', '-f', archivePath], { env: parseableEnv() });
+  return new Set(result.succeeded ? result.stdout.split('\n') : []);
+}
+
+/** `name`, or `./name` when only that form is stored. */
+function storedSpelling(name: string, stored: Set<string>): string {
+  const bare = name.replace(/\/+$/, '');
+  if (stored.has(name) || stored.has(bare) || stored.has(`${bare}/`)) return name;
+  if (stored.has(`./${bare}`) || stored.has(`./${bare}/`)) return `./${bare}`;
+  return name;
 }
 
 function needsExternalCompressor(format: ArchiveFormat): boolean {
@@ -125,9 +158,19 @@ export const TarHandler = {
     }
 
     if (options.preservePermissions) args.push('-p');
-    if (!options.overwriteExisting) args.push('-k');
+    const gnu = isGnuTar();
+    // GNU tar's -k fails on existing files; --skip-old-files keeps them quietly like bsdtar's -k.
+    if (!options.overwriteExisting) args.push(gnu ? '--skip-old-files' : '-k');
     if (options.selectedPaths?.length) {
-      args.push('--', ...options.selectedPaths.map(escapeGlobPattern));
+      if (gnu) {
+        // GNU tar matches names verbatim, but unlike bsdtar it does not ignore
+        // a leading `./`, which listings strip. Use the stored spelling.
+        const stored = await gnuStoredNames(archivePath, args.slice(0, args.indexOf('-x')));
+        args.push('--no-wildcards', '--', ...options.selectedPaths.map((name) => storedSpelling(name, stored)));
+      } else {
+        // bsdtar always treats names as patterns.
+        args.push('--', ...options.selectedPaths.map(escapeGlobPattern));
+      }
     }
 
     const result = await run(TAR_PATH, args);

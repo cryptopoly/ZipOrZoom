@@ -60,7 +60,7 @@ function report(label: string, growth: number): void {
   console.log(`# ${label}: peak RSS growth ${(growth / 1024 / 1024).toFixed(1)} MB for ${SIZE / 1024 / 1024} MB`);
 }
 
-test('gz create and extract of 300 MB stream to disk', { timeout: 180_000 }, () => {
+test('gz create and extract of 300 MB stream to disk', { skip: needs('gzip'), timeout: 180_000 }, () => {
   const { root, input } = bigInput();
   const archive = path.join(root, 'big.bin.gz');
 
@@ -81,7 +81,7 @@ test('gz create and extract of 300 MB stream to disk', { timeout: 180_000 }, () 
   assert.ok(extractGrowth < MAX_GROWTH, `gz extract grew RSS by ${extractGrowth}`);
 });
 
-test('tar.gz create at a non-default level streams to disk', { timeout: 180_000 }, () => {
+test('tar.gz create at a non-default level streams to disk', { skip: needs('gzip'), timeout: 180_000 }, () => {
   const { root, input } = bigInput();
   const archive = path.join(root, 'big.tar.gz');
   const growth = peakRssGrowth(

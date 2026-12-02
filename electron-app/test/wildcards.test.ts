@@ -27,11 +27,14 @@ async function makeArchive(root: string, format: ArchiveFormat, ext: string): Pr
   return archive;
 }
 
+// The fixture files themselves cannot exist on Windows.
+const noGlobNames = process.platform === 'win32' ? 'skipped: Windows file names cannot contain ? * or \\' : false;
+
 const extractCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
-  { format: 'zip', ext: 'zip', skip: needs('zip', 'unzip') },
-  { format: 'tar', ext: 'tar', skip: false },
-  { format: 'tarXz', ext: 'tar.xz', skip: false },
-  { format: 'sevenZip', ext: '7z', skip: needsSevenZip() },
+  { format: 'zip', ext: 'zip', skip: noGlobNames || needs('zip', 'unzip') },
+  { format: 'tar', ext: 'tar', skip: noGlobNames },
+  { format: 'tarXz', ext: 'tar.xz', skip: noGlobNames },
+  { format: 'sevenZip', ext: '7z', skip: noGlobNames || needsSevenZip() },
 ];
 
 for (const { format, ext, skip } of extractCases) {
@@ -65,12 +68,14 @@ test('zip delete 7-Zip fallback (no zip tool) removes only that entry', { skip: 
   const archive = await makeArchive(root, 'zip', 'zip');
 
   // Force the fallback: pretend to be Windows without zip.exe so 7-Zip is used.
+  // Resolve the host 7-Zip first: under a faked win32 the lookup wants 7z.exe.
+  const hostSevenZip = sevenZip();
   const realFindTool = processRunner.findTool;
   const realFindSevenZip = processRunner.findSevenZip;
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   (processRunner as { findTool: typeof realFindTool }).findTool = (name: string) =>
     name === 'zip' ? null : realFindTool(name);
-  (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = () => sevenZip();
+  (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = () => hostSevenZip;
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
   let usedSevenZip = false;
   try {

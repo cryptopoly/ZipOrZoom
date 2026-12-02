@@ -25,7 +25,10 @@ function url(action: string, paths: string[]): string {
   return `ziporzoom://${action}?${paths.map((p) => `path=${encode(p)}`).join('&')}`;
 }
 
-test('accepts the whole selection with any file name characters', () => {
+// Hand-off URLs come from the macOS Finder extension and carry POSIX paths.
+const posixOnly = process.platform === 'win32' ? 'skipped: shell hand-off URLs carry POSIX paths (macOS only)' : false;
+
+test('accepts the whole selection with any file name characters', { skip: posixOnly }, () => {
   assert.deepEqual(parseShellRequestUrl(url('compress', [zip, text, folder, zip])), {
     action: 'compress',
     paths: [zip, text, folder],
@@ -63,10 +66,11 @@ test('rejects more than 1000 paths', () => {
 });
 
 test('extract-here destination strips archive extensions and never reuses a folder', () => {
-  const taken = new Set(['/d/x', '/d/x 2']);
-  assert.equal(extractHereDestination('/d/x.tar.gz', (p) => taken.has(p)), '/d/x 3');
-  assert.equal(extractHereDestination('/d/y.zip', () => false), '/d/y');
-  assert.equal(extractHereDestination('/d/Photos.2024.7z', () => false), '/d/Photos.2024');
+  const d = path.resolve('/d');
+  const taken = new Set([path.join(d, 'x'), path.join(d, 'x 2')]);
+  assert.equal(extractHereDestination(path.join(d, 'x.tar.gz'), (p) => taken.has(p)), path.join(d, 'x 3'));
+  assert.equal(extractHereDestination(path.join(d, 'y.zip'), () => false), path.join(d, 'y'));
+  assert.equal(extractHereDestination(path.join(d, 'Photos.2024.7z'), () => false), path.join(d, 'Photos.2024'));
 });
 
 test('describePaths lists a few paths then a count', () => {
