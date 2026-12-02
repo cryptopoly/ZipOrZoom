@@ -28,6 +28,15 @@ function externalCompressor(format: ArchiveFormat): string | null {
   }
 }
 
+/**
+ * bsdtar runs --use-compress-program as given, so reading needs an explicit
+ * decompress-to-stdout command (plain `zstd` would try to compress).
+ */
+function decompressProgram(compressor: string): string {
+  const program = /\s/.test(compressor) ? `"${compressor}"` : compressor;
+  return `${program} -d -c`;
+}
+
 function needsExternalCompressor(format: ArchiveFormat): boolean {
   return format === 'tarZst' || format === 'tarBr' || format === 'tarLz4';
 }
@@ -68,7 +77,7 @@ export const TarHandler = {
         const name = toolNameForFormat(format) ?? 'compressor';
         throw new Error(`${name} not found. Install it via Homebrew: brew install ${name}`);
       }
-      args = ['--use-compress-program', compressor, '-t', '-v', '-f', archivePath];
+      args = ['--use-compress-program', decompressProgram(compressor), '-t', '-v', '-f', archivePath];
     } else {
       args = ['-t', '-v', '-f', archivePath];
       const flag = compressionFlag(format);
@@ -98,7 +107,7 @@ export const TarHandler = {
         const name = toolNameForFormat(format) ?? 'compressor';
         throw new Error(`${name} not found. Install it via Homebrew: brew install ${name}`);
       }
-      args = ['--use-compress-program', compressor, '-x', '-f', archivePath, '-C', options.destination];
+      args = ['--use-compress-program', decompressProgram(compressor), '-x', '-f', archivePath, '-C', options.destination];
     } else {
       args = ['-x', '-f', archivePath, '-C', options.destination];
       const flag = compressionFlag(format);
@@ -168,7 +177,7 @@ export const TarHandler = {
         const name = toolNameForFormat(format) ?? 'compressor';
         throw new Error(`${name} not found. Install it via Homebrew: brew install ${name}`);
       }
-      args = ['--use-compress-program', compressor, '-t', '-f', archivePath];
+      args = ['--use-compress-program', decompressProgram(compressor), '-t', '-f', archivePath];
     } else {
       args = ['-t', '-f', archivePath];
       const flag = compressionFlag(format);
