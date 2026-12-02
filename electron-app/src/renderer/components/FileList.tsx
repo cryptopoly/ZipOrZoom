@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { useArchive } from '../hooks/useArchive';
+import { useArchive, toErrorMessage } from '../hooks/useArchive';
 import type { ArchiveItem, SortField } from '../types';
 
 function formatSize(bytes: number): string {
@@ -52,6 +52,10 @@ function getFileIcon(item: ArchiveItem): string {
   return '\uD83D\uDCC4'; // generic file
 }
 
+function reportViewError(err: unknown): void {
+  useArchive.getState().setError(toErrorMessage(err, 'Could not open the file.'));
+}
+
 interface ContextMenuState {
   x: number;
   y: number;
@@ -99,7 +103,7 @@ export const FileList: React.FC = () => {
       }
 
       event.preventDefault();
-      void window.api.viewFile(archiveURL, previewItem.path).catch(() => {});
+      void window.api.viewFile(archiveURL, previewItem.path).catch(reportViewError);
     };
 
     window.addEventListener('keydown', handler);
@@ -129,7 +133,7 @@ export const FileList: React.FC = () => {
       if (item.isDirectory) {
         navigateInto(item);
       } else if (archiveURL) {
-        window.api.viewFile(archiveURL, item.path).catch(() => {});
+        window.api.viewFile(archiveURL, item.path).catch(reportViewError);
       }
     },
     [navigateInto, archiveURL]
@@ -252,7 +256,7 @@ export const FileList: React.FC = () => {
             className="context-menu-item"
             onClick={() => {
               if (archiveURL) {
-                window.api.viewFile(archiveURL, contextMenu.item.path).catch(() => {});
+                window.api.viewFile(archiveURL, contextMenu.item.path).catch(reportViewError);
               }
               setContextMenu(null);
             }}

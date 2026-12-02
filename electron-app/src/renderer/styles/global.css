@@ -1865,6 +1865,58 @@ tr.selected td {
   transition: width 0.3s ease;
 }
 
+/* Tool gives no percentage: show a sliding bar instead. */
+.progress-bar .progress-fill.indeterminate {
+  width: 30%;
+  animation: progress-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(340%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar .progress-fill.indeterminate {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+/* Error banner (below toolbar) */
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--danger-soft);
+  border-bottom: 1px solid var(--danger);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.error-banner-message {
+  flex: 1;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.dialog-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 13px;
+  margin-top: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
 /* Badges */
 .badge {
   display: inline-flex;
