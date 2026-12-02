@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { pipeline } from 'stream/promises';
 import { ArchiveService } from './archiveService';
 import { findSevenZip, run } from './processRunner';
 import { detectFormat } from './types';
@@ -43,9 +44,9 @@ exit 0
 __ARCHIVE_BELOW__
 `;
 
-    const headerData = Buffer.from(scriptHeader, 'utf8');
-    const archiveData = fs.readFileSync(archivePath);
-    fs.writeFileSync(targetPath, Buffer.concat([headerData, archiveData]));
+    // Stream the archive after the header; never hold it in memory.
+    fs.writeFileSync(targetPath, scriptHeader, 'utf8');
+    await pipeline(fs.createReadStream(archivePath), fs.createWriteStream(targetPath, { flags: 'a' }));
     fs.chmodSync(targetPath, 0o755);
 
     return targetPath;

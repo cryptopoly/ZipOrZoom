@@ -6,6 +6,7 @@ import { SevenZipHandler } from './sevenZipHandler';
 import { RarHandler } from './rarHandler';
 import { formatProcessFailure } from './processError';
 import { assertSafeArchiveItems, normalizeSelectedArchiveEntryPaths } from './archivePathSafety';
+import { assertCompressionLevel, nativeCompressionLevel } from './compressionLevel';
 
 /**
  * Central archive dispatcher — detects format and delegates to the correct handler.
@@ -52,7 +53,7 @@ export const ArchiveService = {
       case 'zst':
       case 'br':
       case 'lz4':
-        items = standaloneCompressorList(archivePath, format);
+        items = await standaloneCompressorList(archivePath, format);
         break;
 
       default:
@@ -121,6 +122,7 @@ export const ArchiveService = {
     options: CreateArchiveOptions
   ): Promise<void> {
     const format = options.format;
+    assertCompressionLevel(options.compressionLevel);
 
     switch (format) {
       case 'zip':
@@ -214,7 +216,7 @@ export const ArchiveService = {
 
 import * as path from 'path';
 import * as fs from 'fs';
-import { run, runRaw, findTool } from './processRunner';
+import { run, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
 
 function standaloneToolName(format: ArchiveFormat): string {
   switch (format) {
@@ -228,7 +230,35 @@ function standaloneToolName(format: ArchiveFormat): string {
   }
 }
 
-function standaloneCompressorList(archivePath: string, format: ArchiveFormat): ArchiveItem[] {
+/**
+ * Uncompressed size where the format records it, else 0 (unknown):
+ * gzip (ISIZE trailer, modulo 4 GiB) and xz via 7-Zip, zstd via its frame
+ * header. bzip2, brotli and lz4 (by default) do not store it.
+ */
+async function standaloneUncompressedSize(archivePath: string, format: ArchiveFormat): Promise<number> {
+  try {
+    if (format === 'gz' || format === 'xz') {
+      const sevenZip = findSevenZip();
+      if (!sevenZip) return 0;
+      const type = format === 'gz' ? 'gzip' : 'xz';
+      const result = await run(sevenZip, ['l', '-slt', '-ba', `-t${type}`, '--', archivePath], { env: parseableEnv() });
+      const match = result.succeeded ? /^Size = (\d+)$/m.exec(result.stdout) : null;
+      return match ? Number(match[1]) : 0;
+    }
+    if (format === 'zst') {
+      const zstd = findTool('zstd');
+      if (!zstd) return 0;
+      const result = await run(zstd, ['-l', '-v', '--', archivePath], { env: parseableEnv() });
+      const match = result.succeeded ? /Decompressed Size:.*\((\d+) B\)/.exec(result.stdout + result.stderr) : null;
+      return match ? Number(match[1]) : 0;
+    }
+  } catch {
+    // Size is informational only.
+  }
+  return 0;
+}
+
+async function standaloneCompressorList(archivePath: string, format: ArchiveFormat): Promise<ArchiveItem[]> {
   // Standalone compressors contain a single file
   const baseName = path.basename(archivePath);
   const ext = '.' + format;
@@ -246,7 +276,7 @@ function standaloneCompressorList(archivePath: string, format: ArchiveFormat): A
     path: decompressedName,
     name: decompressedName,
     isDirectory: false,
-    size: 0,
+    size: await standaloneUncompressedSize(archivePath, format),
     compressedSize: fileSize,
     modificationDate: undefined,
     permissions: undefined,
@@ -278,11 +308,10 @@ async function standaloneCompressorExtract(
     throw new Error(`${outputName} already exists in the destination and overwrite is off.`);
   }
 
-  const result = await runRaw(toolPath, ['-d', '-c', archivePath]);
+  const result = await runToFile(toolPath, ['-d', '-c', archivePath], outputPath, { removeOnFailure: true });
   if (!result.succeeded) {
     throw new Error(`Extraction failed: ${result.stderr}`);
   }
-  fs.writeFileSync(outputPath, result.stdoutBuffer);
 }
 
 async function standaloneCompressorCreate(
@@ -297,23 +326,15 @@ async function standaloneCompressorCreate(
     throw new Error(`${toolName} not found. Install it via Homebrew: brew install ${toolName}`);
   }
 
-  let args: string[];
-  switch (format) {
-    case 'br':
-      args = ['-q', String(Math.min(11, level)), '-c', sourcePath];
-      break;
-    case 'lz4':
-      args = [`-${Math.max(1, Math.min(12, level))}`, '-c', sourcePath];
-      break;
-    default:
-      args = [`-${level}`, '-c', sourcePath];
-  }
+  const nativeLevel = nativeCompressionLevel(format, level);
+  const args = format === 'br'
+    ? ['-q', String(nativeLevel), '-c', sourcePath]
+    : [`-${nativeLevel}`, '-c', sourcePath];
 
-  const result = await runRaw(toolPath, args);
+  const result = await runToFile(toolPath, args, outputPath, { removeOnFailure: true });
   if (!result.succeeded) {
     throw new Error(formatProcessFailure('Archive creation failed', result));
   }
-  fs.writeFileSync(outputPath, result.stdoutBuffer);
 }
 
 async function standaloneCompressorTest(

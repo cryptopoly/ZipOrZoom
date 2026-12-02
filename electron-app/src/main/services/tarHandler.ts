@@ -2,7 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
-import { run, runRaw, findTool } from './processRunner';
+import { run, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
+import { listWithSevenZip } from './sevenZipHandler';
+import { nativeCompressionLevel } from './compressionLevel';
 import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
 import { formatProcessFailure } from './processError';
@@ -69,6 +71,14 @@ export const TarHandler = {
   // ──────────────────────────────────────────────────────────
 
   async listContents(archivePath: string, format: ArchiveFormat): Promise<ArchiveItem[]> {
+    // 7-Zip reports exact names; bsdtar's verbose listing escapes non-ASCII,
+    // appends ` -> target` to links and is split on whitespace, so it is only
+    // the fallback.
+    const sevenZip = findSevenZip();
+    if (sevenZip) {
+      return listTarWithSevenZip(archivePath, format, sevenZip);
+    }
+
     let args: string[];
 
     if (needsExternalCompressor(format)) {
@@ -84,7 +94,7 @@ export const TarHandler = {
       if (flag) args.unshift(flag);
     }
 
-    const result = await run(TAR_PATH, args);
+    const result = await run(TAR_PATH, args, { env: parseableEnv() });
     if (!result.succeeded) {
       throw new Error(`Failed to list archive contents: ${result.stderr}`);
     }
@@ -191,6 +201,59 @@ export const TarHandler = {
 };
 
 // ──────────────────────────────────────────────────────────
+//  7-Zip listing
+// ──────────────────────────────────────────────────────────
+
+/** 7-Zip's type name for the compression layer it can decode itself. */
+function sevenZipCompressionType(format: ArchiveFormat): string | null {
+  switch (format) {
+    case 'tarGz': return 'gzip';
+    case 'tarBz2': return 'bzip2';
+    case 'tarXz': return 'xz';
+    case 'tarZst': return 'zstd';
+    default: return null;
+  }
+}
+
+/**
+ * macOS bsdtar stores extended attributes as `._name` AppleDouble entries and
+ * folds them back into `name` on extraction, so they are not files there.
+ */
+function hideAppleDoubleEntries(items: ArchiveItem[]): ArchiveItem[] {
+  if (process.platform !== 'darwin') return items;
+  const names = new Set(items.map((item) => item.path.replace(/\/$/, '')));
+  return items.filter((item) => {
+    const match = /^(.*?)\._([^/]+)$/.exec(item.path);
+    return !match || item.isDirectory || !names.has(`${match[1]}${match[2]}`);
+  });
+}
+
+async function listTarWithSevenZip(archivePath: string, format: ArchiveFormat, sevenZip: string): Promise<ArchiveItem[]> {
+  return hideAppleDoubleEntries(await listTarStreamWithSevenZip(archivePath, format, sevenZip));
+}
+
+async function listTarStreamWithSevenZip(archivePath: string, format: ArchiveFormat, sevenZip: string): Promise<ArchiveItem[]> {
+  if (format === 'tar') {
+    return listWithSevenZip(archivePath, { type: 'tar', stripDotSlash: true });
+  }
+
+  // Compressed tar: decompress to a pipe and list the tar stream.
+  let producer: { executable: string; args: string[] };
+  const sevenZipType = sevenZipCompressionType(format);
+  if (sevenZipType) {
+    producer = { executable: sevenZip, args: ['x', '-so', `-t${sevenZipType}`, '--', archivePath] };
+  } else {
+    const compressor = externalCompressor(format);
+    if (!compressor) {
+      const name = toolNameForFormat(format) ?? 'compressor';
+      throw new Error(`${name} not found. Install it via Homebrew: brew install ${name}`);
+    }
+    producer = { executable: compressor, args: ['-d', '-c', '--', archivePath] };
+  }
+  return listWithSevenZip(archivePath, { type: 'tar', stripDotSlash: true, producer });
+}
+
+// ──────────────────────────────────────────────────────────
 //  Compression helper
 // ──────────────────────────────────────────────────────────
 
@@ -201,6 +264,7 @@ async function compressTarFile(
   level: number
 ): Promise<void> {
   const externalName = toolNameForFormat(format);
+  level = nativeCompressionLevel(format, level);
 
   if (!externalName) {
     // Built-in compressors (gz, bz2, xz)
@@ -215,11 +279,10 @@ async function compressTarFile(
     if (!toolPath) {
       throw new Error(`${builtinName} not found. Install it via Homebrew: brew install ${builtinName}`);
     }
-    const result = await runRaw(toolPath, [`-${level}`, '-c', tarFile]);
+    const result = await runToFile(toolPath, [`-${level}`, '-c', tarFile], outputPath, { removeOnFailure: true });
     if (!result.succeeded) {
       throw new Error(formatProcessFailure('Archive creation failed', result));
     }
-    fs.writeFileSync(outputPath, result.stdoutBuffer);
     return;
   }
 
@@ -228,27 +291,14 @@ async function compressTarFile(
     throw new Error(`${externalName} not found. Install it via Homebrew: brew install ${externalName}`);
   }
 
-  let args: string[];
-  switch (format) {
-    case 'tarBr': {
-      const brotliLevel = Math.min(11, level);
-      args = ['-q', String(brotliLevel), '-c', tarFile];
-      break;
-    }
-    case 'tarLz4': {
-      const lz4Level = Math.max(1, Math.min(12, level));
-      args = [`-${lz4Level}`, '-c', tarFile];
-      break;
-    }
-    default:
-      args = [`-${level}`, '-c', tarFile];
-  }
+  const args = format === 'tarBr'
+    ? ['-q', String(level), '-c', tarFile]
+    : [`-${level}`, '-c', tarFile];
 
-  const result = await runRaw(toolPath, args);
+  const result = await runToFile(toolPath, args, outputPath, { removeOnFailure: true });
   if (!result.succeeded) {
     throw new Error(formatProcessFailure('Archive creation failed', result));
   }
-  fs.writeFileSync(outputPath, result.stdoutBuffer);
 }
 
 // ──────────────────────────────────────────────────────────

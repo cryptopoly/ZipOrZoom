@@ -565,4 +565,5 @@ app.on('before-quit', () => {
   WatchFolderService.stopAll();
   killAllChildren();
   ArchiveWorkflowService.cleanupTemporaryDragExports();
+  ArchiveWorkflowService.cleanupTemporaryViews();
 });

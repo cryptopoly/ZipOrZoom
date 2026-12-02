@@ -1,10 +1,17 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { findSevenZip, findTool, run } from './processRunner';
-import { SevenZipHandler } from './sevenZipHandler';
+import { findSevenZip, findTool, run, parseableEnv } from './processRunner';
+import { SevenZipHandler, listWithSevenZip } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, safePathOperand, escapeGlobPattern } from './archiveSourceContext';
-import { formatProcessFailure, SkippedExistingFilesError } from './processError';
+import {
+  formatProcessFailure, SkippedExistingFilesError, PasswordRequiredError, IncorrectPasswordError,
+} from './processError';
+
+/** unzip exit codes (see unzip(1)): 82 = no files extracted due to bad/missing password. */
+const UNZIP_BAD_PASSWORD = 82;
+/** 81 = unsupported compression or encryption method (e.g. AES). */
+const UNZIP_UNSUPPORTED = 81;
 
 function getUnzipPath(): string | null {
   return process.platform === 'win32' ? findTool('unzip') : '/usr/bin/unzip';
@@ -33,53 +40,23 @@ export const ZipHandler = {
   // ──────────────────────────────────────────────────────────
 
   async listContents(archivePath: string, password?: string): Promise<ArchiveItem[]> {
-    const unzipPath = getUnzipPath();
-    if (!unzipPath) {
-      if (getSevenZipFallbackPath()) {
-        return SevenZipHandler.listContents(archivePath, password);
-      }
-      throw new Error('ZIP listing requires unzip or 7-Zip to be installed.');
+    // 7-Zip reports exact names; unzip's listing mangles non-ASCII to `?` and
+    // collapses runs of spaces, so it is only the fallback.
+    if (findSevenZip()) {
+      return listWithSevenZip(archivePath, { password, type: 'zip' });
     }
 
-    // Try zipinfo-style first for error detection
-    const detectArgs: string[] = ['-ZTs'];
-    if (password) detectArgs.push(`-P${password}`);
-    detectArgs.push(safePathOperand(archivePath));
-
-    const detectResult = await run(unzipPath, detectArgs);
-
-    if (detectResult.stderr.includes('incorrect password') || detectResult.stderr.includes('bad password')) {
-      throw new Error('Incorrect password');
-    }
-    if (detectResult.stderr.includes('password') && !detectResult.succeeded) {
-      throw new Error('This archive is password protected');
-    }
-
-    // Fall back to verbose listing for reliable parsing
-    return ZipHandler.listContentsVerbose(archivePath, password);
+    return ZipHandler.listContentsVerbose(archivePath);
   },
 
-  async listContentsVerbose(archivePath: string, password?: string): Promise<ArchiveItem[]> {
+  /** Fallback listing via `unzip -v` (ZIP headers are never encrypted, so no password). */
+  async listContentsVerbose(archivePath: string): Promise<ArchiveItem[]> {
     const unzipPath = getUnzipPath();
     if (!unzipPath) {
-      if (getSevenZipFallbackPath()) {
-        return SevenZipHandler.listContents(archivePath, password);
-      }
       throw new Error('ZIP listing requires unzip or 7-Zip to be installed.');
     }
 
-    const args: string[] = ['-v'];
-    if (password) args.push(`-P${password}`);
-    args.push(safePathOperand(archivePath));
-
-    const result = await run(unzipPath, args);
-
-    if (result.stderr.includes('incorrect password') || result.stderr.includes('bad password')) {
-      throw new Error('Incorrect password');
-    }
-    if (result.stderr.includes('password') && !result.succeeded) {
-      throw new Error('This archive is password protected');
-    }
+    const result = await run(unzipPath, ['-v', safePathOperand(archivePath)], { env: parseableEnv() });
     if (!result.succeeded && result.exitCode !== 1) {
       throw new Error(`Failed to list archive contents: ${result.stderr}`);
     }
@@ -108,7 +85,8 @@ export const ZipHandler = {
     const args: string[] = [];
     // -n: never overwrite (without it unzip prompts, stdin is closed, and it silently skips)
     args.push(options.overwriteExisting ? '-o' : '-n');
-    if (options.password) args.push(`-P${options.password}`);
+    // An empty -P makes encrypted entries fail with exit code 82 instead of prompting.
+    args.push('-P', options.password ?? '');
     args.push(safePathOperand(archivePath));
     const patterns = options.selectedPaths?.length ? expandSelectedZipPaths(options.selectedPaths) : [];
     args.push(...patterns);
@@ -120,9 +98,13 @@ export const ZipHandler = {
 
     fs.mkdirSync(options.destination, { recursive: true });
 
-    const result = await run(unzipPath, args);
-    if (result.stderr.includes('incorrect password')) {
-      throw new Error('Incorrect password');
+    const result = await run(unzipPath, args, { env: parseableEnv() });
+    if (result.exitCode === UNZIP_BAD_PASSWORD) {
+      throw options.password ? new IncorrectPasswordError() : new PasswordRequiredError();
+    }
+    if (result.exitCode === UNZIP_UNSUPPORTED && getSevenZipEncryptionPath()) {
+      // e.g. AES-encrypted or Deflate64 entries, which unzip cannot decode.
+      return SevenZipHandler.extract(archivePath, options);
     }
     if (!result.succeeded && result.exitCode !== 1) {
       throw new Error(`Extraction failed: ${result.stderr}`);

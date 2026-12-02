@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { run, findSevenZip } from './processRunner';
+import { run, runPiped, findSevenZip, parseableEnv } from './processRunner';
 import type {
   ArchiveItem, ExtractOptions, CreateArchiveOptions, FileHashResult,
 } from './types';
@@ -21,21 +21,7 @@ export const SevenZipHandler = {
   // ──────────────────────────────────────────────────────────
 
   async listContents(archivePath: string, password?: string): Promise<ArchiveItem[]> {
-    const tool = getToolPath();
-    if (!tool) throw new Error('7zip not found. Install it via Homebrew: brew install 7zip');
-
-    const args: string[] = ['l', '-slt'];
-    args.push(passwordSwitch(password));
-    args.push('--', archivePath);
-
-    const result = await run(tool, args);
-
-    throwIfPasswordProblem(result, password);
-    if (!result.succeeded) {
-      throw new Error(`Failed to list archive contents: ${result.stderr}`);
-    }
-
-    return parseTechnicalListing(result.stdout);
+    return listWithSevenZip(archivePath, { password });
   },
 
   // ──────────────────────────────────────────────────────────
@@ -59,7 +45,7 @@ export const SevenZipHandler = {
 
     fs.mkdirSync(options.destination, { recursive: true });
 
-    const result = await run(tool, args);
+    const result = await run(tool, args, { env: parseableEnv() });
     throwIfPasswordProblem(result, options.password);
     if (!result.succeeded) {
       throw new Error(`Extraction failed: ${result.stderr}${result.stdout}`);
@@ -147,10 +133,9 @@ export const SevenZipHandler = {
     args.push(passwordSwitch(password));
     args.push('--', archivePath);
 
-    const result = await run(tool, args);
-    const output = result.stdout + result.stderr;
-    const success = result.succeeded && output.includes('Everything is Ok');
-    return { success, output };
+    // Exit code 0 means every entry decoded with a matching CRC.
+    const result = await run(tool, args, { env: parseableEnv() });
+    return { success: result.succeeded, output: result.stdout + result.stderr };
   },
 
   // ──────────────────────────────────────────────────────────
@@ -182,6 +167,11 @@ export const SevenZipHandler = {
 /**
  * Always pass -p so 7-Zip never prompts: an empty `-p` means "no password"
  * and makes encrypted archives fail fast instead of waiting on stdin.
+ *
+ * Passwords go on argv for every tool (7-Zip, unzip/zip, rar/unrar): none of
+ * them reads a password from a pipe or file non-interactively. Without `-p`,
+ * 7-Zip prompts on the controlling terminal, not on a stdin pipe we could
+ * feed. argv is visible to same-user processes (e.g. `ps`) while the tool runs.
  */
 function passwordSwitch(password?: string): string {
   return `-p${password ?? ''}`;
@@ -191,79 +181,118 @@ function throwIfPasswordProblem(
   result: { stdout: string; stderr: string },
   password?: string
 ): void {
+  // 7-Zip uses exit code 2 for every fatal error, so only the (never
+  // localised) message tells a password problem apart from corruption.
   const output = `${result.stdout}\n${result.stderr}`;
   if (/Wrong password|Cannot open encrypted archive|Data Error in encrypted file/.test(output)) {
     throw password ? new IncorrectPasswordError() : new PasswordRequiredError();
   }
 }
 
-function parseTechnicalListing(output: string): ArchiveItem[] {
-  // 7z l -slt prints an archive header block, a `----------` line, then one
-  // block per entry separated by blank lines. Only parse the entry blocks.
+export interface SevenZipListOptions {
+  password?: string;
+  /** Force the archive type (`zip`, `tar`, `rar`, ...). */
+  type?: string;
+  /** Read the archive from this process's stdout (e.g. a decompressor). */
+  producer?: { executable: string; args: string[] };
+  /** Strip a leading `./` from entry paths (tar convention). */
+  stripDotSlash?: boolean;
+}
+
+/**
+ * List any archive 7-Zip can read with `l -slt -ba`: one `Key = value` block
+ * per entry, so names come through byte-exact (spaces, non-ASCII, and no
+ * symlink/hardlink suffixes).
+ */
+export async function listWithSevenZip(archivePath: string, options: SevenZipListOptions = {}): Promise<ArchiveItem[]> {
+  const tool = getToolPath();
+  if (!tool) throw new Error('7zip not found. Install it via Homebrew: brew install 7zip');
+
+  const args: string[] = ['l', '-slt', '-ba', passwordSwitch(options.password)];
+  if (options.type) args.push(`-t${options.type}`);
+
+  let result;
+  if (options.producer) {
+    args.push('-si');
+    const piped = await runPiped(options.producer, { executable: tool, args }, { env: parseableEnv() });
+    if (piped.producerExitCode !== 0) {
+      throw new Error(formatProcessFailure('Failed to list archive contents', {
+        exitCode: piped.producerExitCode,
+        stderr: piped.producerStderr,
+      }));
+    }
+    result = piped;
+  } else {
+    args.push('--', archivePath);
+    result = await run(tool, args, { env: parseableEnv() });
+  }
+
+  throwIfPasswordProblem(result, options.password);
+  if (!result.succeeded) {
+    throw new Error(formatProcessFailure('Failed to list archive contents', result));
+  }
+
+  return parseTechnicalListing(result.stdout, options.stripDotSlash ?? false);
+}
+
+/** Unix mode string (e.g. `rw-r--r--`) from a 7-Zip `Attributes` value. */
+function unixPermissions(attributes: string): string | undefined {
+  const match = /[-dlbcps]([-r][-w][-xsS][-r][-w][-xsS][-r][-w][-xtT])/.exec(attributes);
+  return match?.[1];
+}
+
+export function parseTechnicalListing(output: string, stripDotSlash = false): ArchiveItem[] {
+  // `l -slt` prints an archive header block and a `----------` line before
+  // the entries; `-ba` omits both. Each entry is a block of `Key = value`
+  // lines separated by blank lines. Values are kept verbatim (never trimmed).
   const items: ArchiveItem[] = [];
-  const normalized = output.replace(/\r\n/g, '\n');
+  let normalized = output.replace(/\r\n/g, '\n');
   const separator = normalized.search(/^-{10}$/m);
-  if (separator === -1) return items;
-  const blocks = normalized.slice(separator).replace(/^-+\n/, '').split('\n\n');
+  if (separator !== -1) {
+    normalized = normalized.slice(separator).replace(/^-+\n/, '');
+  }
 
-  for (const block of blocks) {
-    let itemPath: string | undefined;
-    let isDir = false;
-    let size = 0;
-    let compressedSize = 0;
-    let crc: string | undefined;
-    let method: string | undefined;
-    let date: string | undefined;
-
+  for (const block of normalized.split('\n\n')) {
+    const fields = new Map<string, string>();
     for (const line of block.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('Path = ')) {
-        itemPath = trimmed.slice(7);
-      } else if (trimmed.startsWith('Attributes = ')) {
-        isDir = isDir || trimmed.slice(13).startsWith('D');
-      } else if (trimmed.startsWith('Folder = ')) {
-        isDir = isDir || trimmed.endsWith('+');
-      } else if (trimmed.startsWith('Size = ')) {
-        size = parseInt(trimmed.slice(7), 10) || 0;
-      } else if (trimmed.startsWith('Packed Size = ')) {
-        compressedSize = parseInt(trimmed.slice(14), 10) || 0;
-      } else if (trimmed.startsWith('CRC = ')) {
-        crc = trimmed.slice(6);
-      } else if (trimmed.startsWith('Method = ')) {
-        method = trimmed.slice(9);
-      } else if (trimmed.startsWith('Modified = ')) {
-        const dateStr = trimmed.slice(11);
-        // 7z format: yyyy-MM-dd HH:mm:ss
-        const parsed = Date.parse(dateStr.replace(' ', 'T'));
-        if (!isNaN(parsed)) {
-          date = new Date(parsed).toISOString();
-        }
+      const eq = line.indexOf(' = ');
+      if (eq > 0 && !fields.has(line.slice(0, eq))) {
+        fields.set(line.slice(0, eq), line.slice(eq + 3));
       }
     }
 
-    if (!itemPath || !itemPath.length) continue;
-
-    let displayPath: string;
-    let name: string;
-    if (isDir) {
-      displayPath = itemPath.endsWith('/') ? itemPath : itemPath + '/';
-      const parts = itemPath.split('/').filter(Boolean);
-      name = parts[parts.length - 1] ?? itemPath;
-    } else {
-      displayPath = itemPath;
-      name = itemPath.split('/').pop() ?? itemPath;
+    let itemPath = fields.get('Path');
+    if (itemPath === undefined) continue;
+    if (stripDotSlash) {
+      while (itemPath.startsWith('./')) itemPath = itemPath.slice(2);
     }
+    if (!itemPath.length || itemPath === '.') continue;
+
+    const attributes = fields.get('Attributes') ?? '';
+    const isDir = fields.get('Folder') === '+' || attributes.startsWith('D') || itemPath.endsWith('/');
+
+    let date: string | undefined;
+    const modified = fields.get('Modified');
+    if (modified) {
+      // yyyy-MM-dd HH:mm:ss[.fraction]; keep milliseconds at most
+      const parsed = Date.parse(modified.replace(' ', 'T').replace(/(\.\d{3})\d+$/, '$1'));
+      if (!isNaN(parsed)) date = new Date(parsed).toISOString();
+    }
+
+    const trimmedPath = itemPath.replace(/\/+$/, '');
+    const displayPath = isDir ? `${trimmedPath}/` : itemPath;
+    const name = trimmedPath.split('/').pop() || trimmedPath;
 
     items.push({
       path: displayPath,
       name,
       isDirectory: isDir,
-      size,
-      compressedSize,
+      size: parseInt(fields.get('Size') ?? '', 10) || 0,
+      compressedSize: parseInt(fields.get('Packed Size') ?? '', 10) || 0,
       modificationDate: date,
-      permissions: undefined,
-      crc,
-      compressionMethod: method ?? 'LZMA2',
+      permissions: unixPermissions(attributes),
+      crc: fields.get('CRC') || undefined,
+      compressionMethod: fields.get('Method') || undefined,
     });
   }
 
