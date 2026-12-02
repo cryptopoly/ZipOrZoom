@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
-import { run, runRaw, findTool, findSevenZip, parseableEnv } from './processRunner';
+import { run, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
 import { listWithSevenZip } from './sevenZipHandler';
 import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
@@ -277,11 +277,10 @@ async function compressTarFile(
     if (!toolPath) {
       throw new Error(`${builtinName} not found. Install it via Homebrew: brew install ${builtinName}`);
     }
-    const result = await runRaw(toolPath, [`-${level}`, '-c', tarFile]);
+    const result = await runToFile(toolPath, [`-${level}`, '-c', tarFile], outputPath, { removeOnFailure: true });
     if (!result.succeeded) {
       throw new Error(formatProcessFailure('Archive creation failed', result));
     }
-    fs.writeFileSync(outputPath, result.stdoutBuffer);
     return;
   }
 
@@ -306,11 +305,10 @@ async function compressTarFile(
       args = [`-${level}`, '-c', tarFile];
   }
 
-  const result = await runRaw(toolPath, args);
+  const result = await runToFile(toolPath, args, outputPath, { removeOnFailure: true });
   if (!result.succeeded) {
     throw new Error(formatProcessFailure('Archive creation failed', result));
   }
-  fs.writeFileSync(outputPath, result.stdoutBuffer);
 }
 
 // ──────────────────────────────────────────────────────────

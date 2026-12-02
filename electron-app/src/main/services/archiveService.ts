@@ -214,7 +214,7 @@ export const ArchiveService = {
 
 import * as path from 'path';
 import * as fs from 'fs';
-import { run, runRaw, findTool } from './processRunner';
+import { run, runToFile, findTool } from './processRunner';
 
 function standaloneToolName(format: ArchiveFormat): string {
   switch (format) {
@@ -278,11 +278,10 @@ async function standaloneCompressorExtract(
     throw new Error(`${outputName} already exists in the destination and overwrite is off.`);
   }
 
-  const result = await runRaw(toolPath, ['-d', '-c', archivePath]);
+  const result = await runToFile(toolPath, ['-d', '-c', archivePath], outputPath, { removeOnFailure: true });
   if (!result.succeeded) {
     throw new Error(`Extraction failed: ${result.stderr}`);
   }
-  fs.writeFileSync(outputPath, result.stdoutBuffer);
 }
 
 async function standaloneCompressorCreate(
@@ -309,11 +308,10 @@ async function standaloneCompressorCreate(
       args = [`-${level}`, '-c', sourcePath];
   }
 
-  const result = await runRaw(toolPath, args);
+  const result = await runToFile(toolPath, args, outputPath, { removeOnFailure: true });
   if (!result.succeeded) {
     throw new Error(formatProcessFailure('Archive creation failed', result));
   }
-  fs.writeFileSync(outputPath, result.stdoutBuffer);
 }
 
 async function standaloneCompressorTest(

@@ -312,12 +312,19 @@ export async function runToFile(
   executable: string,
   args: string[],
   outputPath: string,
-  options?: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal }
+  options?: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; removeOnFailure?: boolean }
 ): Promise<ProcessResult> {
+  const cleanup = () => {
+    if (options?.removeOnFailure) fs.rmSync(outputPath, { force: true });
+  };
   return new Promise((resolve, reject) => {
     spawnTracked(executable, args, { ...options, stdoutFile: outputPath }, (exitCode, _stdout, stderr) => {
+      if (exitCode !== 0) cleanup();
       resolve({ exitCode, stdout: '', stderr, succeeded: exitCode === 0 });
-    }, reject);
+    }, (err) => {
+      cleanup();
+      reject(err);
+    });
   });
 }
 
