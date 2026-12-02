@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { UpdateStatus } from '../main/updateSupport';
 
 // ---------------------------------------------------------------------------
 // Flat API matching the Window.api type declaration in renderer/types/index.ts
@@ -192,21 +193,17 @@ const api = {
   },
 
   // ── Update Service ──────────────────────────────────────────────────
-  checkForUpdates() {
-    return ipcRenderer.invoke('preferences:get').then((prefs: { updateServerURL?: string }) =>
-      ipcRenderer.invoke('update:check', prefs.updateServerURL || 'http://localhost:4040')
-    );
+  // The main process owns the update feed; these calls take no arguments.
+  getUpdateStatus() {
+    return ipcRenderer.invoke('update:getStatus');
   },
 
-  downloadUpdate(manifest: {
-    version: string;
-    releaseNotes: string;
-    downloadURL: string;
-    sha256?: string;
-    date?: string;
-    build?: number;
-  }) {
-    return ipcRenderer.invoke('update:download', manifest);
+  checkForUpdates() {
+    return ipcRenderer.invoke('update:check');
+  },
+
+  downloadUpdate() {
+    return ipcRenderer.invoke('update:download');
   },
 
   installUpdate() {
@@ -285,10 +282,10 @@ const api = {
     return () => ipcRenderer.removeListener('progress', handler);
   },
 
-  onUpdateProgress(callback: (progress: { percent: number; message: string }) => void) {
-    const handler = (_event: unknown, progress: { percent: number; message: string }) => callback(progress);
-    ipcRenderer.on('update:progress', handler);
-    return () => ipcRenderer.removeListener('update:progress', handler);
+  onUpdateStatus(callback: (status: UpdateStatus) => void) {
+    const handler = (_event: unknown, status: UpdateStatus) => callback(status);
+    ipcRenderer.on('update:status', handler);
+    return () => ipcRenderer.removeListener('update:status', handler);
   },
 
   onFileOpened(callback: (path: string) => void) {

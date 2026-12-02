@@ -1,131 +1,127 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useArchive } from '../../hooks/useArchive';
-import type { UpdateInfo } from '../../types';
+import type { UpdateStatus } from '../../types';
 
 export const UpdateAvailable: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
 
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [isChecking, setIsChecking] = useState(true);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<UpdateStatus>({ state: 'checking' });
   const [currentVersion, setCurrentVersion] = useState('');
 
   useEffect(() => {
     window.api.getAppVersion().then(setCurrentVersion).catch(() => {});
+    const cleanup = window.api.onUpdateStatus(setStatus);
 
-    const cleanup = window.api.onUpdateProgress((progress) => {
-      setDownloadProgress(progress.percent);
-    });
-
-    window.api.checkForUpdates()
-      .then((info) => {
-        setUpdateInfo(info);
-        setIsChecking(false);
+    window.api.getUpdateStatus()
+      .then((current) => {
+        // Keep an update that is already found, downloading or ready; otherwise check now.
+        if (current.state === 'available' || current.state === 'downloading'
+          || current.state === 'downloaded' || current.state === 'unsupported') {
+          setStatus(current);
+          return;
+        }
+        return window.api.checkForUpdates().then(setStatus);
       })
-      .catch((err) => {
-        setError(err?.message || 'Failed to check for updates');
-        setIsChecking(false);
-      });
+      .catch((err) => setStatus({ state: 'error', message: err?.message || 'Failed to check for updates' }));
 
     return cleanup;
   }, []);
 
-  const handleDownload = useCallback(async () => {
-    if (!updateInfo) {
-      return;
-    }
+  const handleCheck = useCallback(() => {
+    setStatus({ state: 'checking' });
+    window.api.checkForUpdates()
+      .then(setStatus)
+      .catch((err) => setStatus({ state: 'error', message: err?.message || 'Failed to check for updates' }));
+  }, []);
 
-    setIsDownloading(true);
-    setError(null);
-    try {
-      await window.api.downloadUpdate(updateInfo);
-      setDownloadProgress(100);
-    } catch (err: any) {
-      setError(err?.message || 'Download failed');
-    } finally {
-      setIsDownloading(false);
-    }
-  }, [updateInfo]);
+  const handleDownload = useCallback(() => {
+    setStatus((prev) => ({ ...prev, state: 'downloading', percent: 0 }));
+    window.api.downloadUpdate()
+      .then(setStatus)
+      .catch((err) => setStatus({ state: 'error', message: err?.message || 'Download failed' }));
+  }, []);
 
-  const handleInstall = useCallback(async () => {
-    try {
-      await window.api.installUpdate();
-    } catch (err: any) {
-      setError(err?.message || 'Install failed');
-    }
+  const handleInstall = useCallback(() => {
+    window.api.installUpdate()
+      .catch((err) => setStatus({ state: 'error', message: err?.message || 'Install failed' }));
   }, []);
 
   const close = () => setDialog('updateDialog', false);
+  const percent = status.percent ?? 0;
+  const hasUpdate = status.state === 'available' || status.state === 'downloading' || status.state === 'downloaded';
 
   return (
     <div className="dialog-overlay" onClick={close}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-header">
           <span>Software Update</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+          <button className="close-btn" onClick={close}>{'✕'}</button>
         </div>
 
         <div className="dialog-body">
-          {isChecking ? (
+          {status.state === 'checking' || status.state === 'idle' ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
               <div style={{ fontSize: 24, marginBottom: 8 }}>{'\u{1F50D}'}</div>
               Checking for updates...
             </div>
-          ) : error && !updateInfo ? (
+          ) : status.state === 'unsupported' ? (
             <div style={{ textAlign: 'center', padding: 24 }}>
-              <div style={{ fontSize: 24, marginBottom: 8 }}>{'\u26A0\uFE0F'}</div>
-              <div style={{ color: 'var(--error)', fontSize: 13 }}>{error}</div>
-              <div className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>
-                Could not reach the update server. Check your connection and try again.
+              <div style={{ fontSize: 13 }}>{status.message}</div>
+              <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                Current version: {currentVersion}
               </div>
             </div>
-          ) : !updateInfo ? (
+          ) : status.state === 'error' ? (
             <div style={{ textAlign: 'center', padding: 24 }}>
-              <div style={{ fontSize: 24, marginBottom: 8 }}>{'\u2705'}</div>
+              <div style={{ fontSize: 24, marginBottom: 8 }}>{'⚠️'}</div>
+              <div style={{ color: 'var(--error)', fontSize: 13 }}>{status.message}</div>
+              <div className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>
+                Could not complete the update. Check your connection and try again.
+              </div>
+            </div>
+          ) : status.state === 'not-available' ? (
+            <div style={{ textAlign: 'center', padding: 24 }}>
+              <div style={{ fontSize: 24, marginBottom: 8 }}>{'✅'}</div>
               <div style={{ fontSize: 13 }}>You're up to date!</div>
               <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
-                Current version: {currentVersion || '0.1'}
+                Current version: {currentVersion}
               </div>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 14, fontWeight: 600 }}>
-                  Version {updateInfo.version} Available
+                  Version {status.version} Available
                 </div>
                 <div className="text-muted" style={{ fontSize: 11 }}>
-                  Current: {currentVersion || '0.1'}
+                  Current: {currentVersion}
                 </div>
               </div>
 
-              {updateInfo.releaseNotes && (
-                <div className="output-box" style={{ maxHeight: 150, fontSize: 12 }}>
+              {status.releaseNotes && (
+                <div className="output-box" style={{ maxHeight: 150, fontSize: 12, whiteSpace: 'pre-wrap' }}>
                   <div style={{ fontWeight: 500, marginBottom: 4 }}>Release Notes:</div>
-                  {updateInfo.releaseNotes}
+                  {status.releaseNotes}
                 </div>
               )}
 
-              {isDownloading && (
+              {status.state === 'downloading' && (
                 <div>
                   <div className="progress-bar">
-                    <div
-                      className="progress-fill"
-                      style={{ width: `${downloadProgress}%` }}
-                    />
+                    <div className="progress-fill" style={{ width: `${percent}%` }} />
                   </div>
                   <div className="text-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 4 }}>
-                    {downloadProgress < 100
-                      ? `Downloading... ${downloadProgress.toFixed(0)}%`
-                      : 'Download complete. Ready to install.'}
+                    Downloading... {percent.toFixed(0)}%
                   </div>
                 </div>
               )}
 
-              {error && (
-                <div style={{ color: 'var(--error)', fontSize: 12, textAlign: 'center' }}>
-                  {error}
+              {status.state === 'downloaded' && (
+                <div style={{ fontSize: 12, textAlign: 'center' }}>
+                  Update downloaded, restart to install.
+                  <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    If you restart later, it installs when you next quit ZipOrZoom.
+                  </div>
                 </div>
               )}
             </div>
@@ -134,16 +130,21 @@ export const UpdateAvailable: React.FC = () => {
 
         <div className="dialog-footer">
           <button className="btn" onClick={close}>
-            {!updateInfo ? 'Close' : 'Later'}
+            {hasUpdate ? 'Later' : 'Close'}
           </button>
-          {updateInfo && !isDownloading && downloadProgress < 100 && (
+          {status.state === 'error' && (
+            <button className="btn btn-primary" onClick={handleCheck}>
+              Try Again
+            </button>
+          )}
+          {status.state === 'available' && (
             <button className="btn btn-primary" onClick={handleDownload}>
               Download Update
             </button>
           )}
-          {downloadProgress >= 100 && (
+          {status.state === 'downloaded' && (
             <button className="btn btn-primary" onClick={handleInstall}>
-              Install & Restart
+              Restart to Install
             </button>
           )}
         </div>
