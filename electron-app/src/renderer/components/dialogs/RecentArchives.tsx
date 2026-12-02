@@ -3,6 +3,8 @@ import React, { useEffect, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { ArchiveVersion, DiffResult } from '../../types';
 import { Dialog } from '../Dialog';
+import { formatSize as formatSizeForPlatform, sizeBaseFor } from '../../utils/format';
+import { currentPlatform } from '../../hooks/usePlatform';
 
 export const RecentArchives: React.FC = () => {
   const archiveURL = useArchive((s) => s.archiveURL);
@@ -230,12 +232,11 @@ function dirname(filePath: string): string {
   return trimmed.slice(0, lastSeparator);
 }
 
+/** Finder-style 1000s on macOS, 1024s elsewhere. */
 function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return formatSizeForPlatform(bytes, sizeBaseFor(currentPlatform()));
 }
+
 
 function formatDate(isoDate: string): string {
   const date = new Date(isoDate);

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive, toErrorMessage } from '../../hooks/useArchive';
 import type { CompressionEstimateResult, CreateArchiveResult, DuplicateGroup } from '../../types';
 import { Dialog } from '../Dialog';
+import { formatSize as formatSizeForPlatform, sizeBaseFor } from '../../utils/format';
+import { currentPlatform } from '../../hooks/usePlatform';
 
 type CreateFormat =
   | 'zip'
@@ -894,9 +896,8 @@ function toSplitParts(bytes: number): { value: string; unit: SplitUnit } {
   return { value: String(Math.max(1, Math.round(bytes / 1024))), unit: 'KB' };
 }
 
+/** Finder-style 1000s on macOS, 1024s elsewhere. */
 function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1_048_576) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1_073_741_824) return `${(bytes / 1_048_576).toFixed(1)} MB`;
-  return `${(bytes / 1_073_741_824).toFixed(2)} GB`;
+  return formatSizeForPlatform(bytes, sizeBaseFor(currentPlatform()));
 }
+

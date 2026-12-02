@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import { Dialog } from '../Dialog';
+import { usePlatform } from '../../hooks/usePlatform';
+import { formatShortcut } from '../../utils/format';
+import { ACCELERATORS } from '../../utils/shortcuts';
 
 type GuideItem = {
   title: string;
@@ -19,12 +22,12 @@ const sections: GuideSection[] = [
     icon: '\u2302',
     title: 'Dashboard & Getting Started',
     items: [
-      { title: 'Open archive', description: 'Open a ZIP, TAR, GZ, BZ2, XZ, ZSTD, Brotli, LZ4, RAR, 7Z, or other supported archive from the file picker.', shortcut: 'Ctrl/Cmd+O' },
-      { title: 'Create archive', description: 'Open the Create Archive dialog to build a new archive from files or folders.', shortcut: 'Ctrl/Cmd+N' },
+      { title: 'Open archive', description: 'Open a ZIP, TAR, GZ, BZ2, XZ, ZSTD, Brotli, LZ4, RAR, 7Z, or other supported archive from the file picker.', shortcut: ACCELERATORS.openArchive },
+      { title: 'Create archive', description: 'Open the Create Archive dialog to build a new archive from files or folders.', shortcut: ACCELERATORS.newArchive },
       { title: 'Smart dashboard drop', description: 'Drop files or folders onto the dashboard to compress them immediately. Drop existing archives onto the dashboard to extract them immediately.' },
       { title: 'Home button', description: 'Use the toolbar Home button to close the current archive and return to the dashboard.' },
       { title: 'Recent archives', description: 'Reopen recently used archives from the dashboard or the Recent Archives dialog.' },
-      { title: 'Close archive', description: 'Close the current archive and return to the dashboard.', shortcut: 'Ctrl/Cmd+W' },
+      { title: 'Close archive', description: 'Close the current archive and return to the dashboard.', shortcut: ACCELERATORS.closeArchive },
     ],
   },
   {
@@ -50,7 +53,7 @@ const sections: GuideSection[] = [
     icon: '\u2B07',
     title: 'Extracting, Viewing & Opening Files',
     items: [
-      { title: 'Extract all or selected', description: 'Extract the whole archive or only the items you selected in the file list.', shortcut: 'Ctrl/Cmd+E' },
+      { title: 'Extract all or selected', description: 'Extract the whole archive or only the items you selected in the file list.', shortcut: ACCELERATORS.extract },
       { title: 'Extract preferences', description: 'Extraction honors settings such as extract-to-subfolder, overwrite handling, open-after-extract, and delete-after-extract.' },
       { title: 'View file', description: 'Open a selected archive item in its default app by extracting it to a temporary location.' },
       { title: 'Quick preview', description: 'Press Space to preview the selected file without manually extracting the whole archive first.', shortcut: 'Space' },
@@ -62,11 +65,11 @@ const sections: GuideSection[] = [
     icon: '\uD83D\uDD0D',
     title: 'Browsing & Navigation',
     items: [
-      { title: 'Search', description: 'Use the address-bar search field to filter the current archive contents.', shortcut: 'Ctrl/Cmd+F' },
-      { title: 'Flat view', description: 'Switch between folder browsing and a flat archive-wide file list.', shortcut: 'Shift+Ctrl/Cmd+L' },
+      { title: 'Search', description: 'Use the address-bar search field to filter the current archive contents.', shortcut: ACCELERATORS.find },
+      { title: 'Flat view', description: 'Switch between folder browsing and a flat archive-wide file list.', shortcut: ACCELERATORS.flatView },
       { title: 'Breadcrumbs', description: 'Navigate inside the archive using the breadcrumb path bar.' },
       { title: 'Back, Forward, and Up', description: 'Use the navigation buttons to move around the archive hierarchy.' },
-      { title: 'Archive info', description: 'Open archive metadata and archive-specific actions from the menu or toolbar.', shortcut: 'Shift+Ctrl/Cmd+I' },
+      { title: 'Archive info', description: 'Open archive metadata and archive-specific actions from the menu or toolbar.', shortcut: ACCELERATORS.archiveInfo },
       { title: 'Show hidden files', description: 'Toggle hidden file visibility from Preferences when you need to inspect dotfiles or metadata.' },
     ],
   },
@@ -74,7 +77,7 @@ const sections: GuideSection[] = [
     icon: '\u2692',
     title: 'Testing, Comparison & Repair',
     items: [
-      { title: 'Test archive', description: 'Run an integrity check against the current archive.', shortcut: 'Ctrl/Cmd+T' },
+      { title: 'Test archive', description: 'Run an integrity check against the current archive.', shortcut: ACCELERATORS.testArchive },
       { title: 'Repair ZIP archives', description: 'Attempt to repair a damaged ZIP archive and produce a repaired copy.' },
       { title: 'Hash / checksum', description: 'Generate hashes for files from the Tools actions.' },
       { title: 'Archive diff', description: 'Compare two archives and inspect added, removed, or changed items.' },
@@ -86,7 +89,7 @@ const sections: GuideSection[] = [
     icon: '\u21BB',
     title: 'Archive Maintenance & Utilities',
     items: [
-      { title: 'Add files to an archive', description: 'Add more files to the current archive from the Commands menu or create flow.', shortcut: 'Shift+Ctrl/Cmd+A' },
+      { title: 'Add files to an archive', description: 'Add more files to the current archive from the Commands menu or create flow.', shortcut: ACCELERATORS.addFiles },
       { title: 'Delete from ZIP', description: 'Delete selected files or folders from ZIP archives.' },
       { title: 'Split existing archives', description: 'Split an existing archive into part files after it has already been created.' },
       { title: 'Recompress and convert', description: 'Convert an archive to another format with the Rezip / Recompress tools.' },
@@ -100,9 +103,9 @@ const sections: GuideSection[] = [
     icon: '\u2699',
     title: 'Automation, Monitoring & Preferences',
     items: [
-      { title: 'Batch operations', description: 'Run common archive actions across multiple files at once.', shortcut: 'Shift+Ctrl/Cmd+B' },
+      { title: 'Batch operations', description: 'Run common archive actions across multiple files at once.' },
       { title: 'Watch folders', description: 'Monitor folders and auto-compress their contents into archives.' },
-      { title: 'Compression presets', description: 'Save and reuse compression presets.', shortcut: 'Shift+Ctrl/Cmd+P' },
+      { title: 'Compression presets', description: 'Save and reuse compression presets.' },
       { title: 'Health dashboard', description: 'Track archives and run integrity checks from one place.' },
       { title: 'Preferences', description: 'Set default formats, compression levels, extraction behavior, theme, optional tools, and update settings.' },
       { title: 'Default archive app', description: 'On the packaged macOS Electron build, Preferences can register ZipOrZoom as the default handler for supported archive types.' },
@@ -113,8 +116,8 @@ const sections: GuideSection[] = [
     icon: '\u24D8',
     title: 'Help, Updates & Reference',
     items: [
-      { title: 'Keyboard shortcuts', description: 'Open the shortcut reference from the Help menu anytime.', shortcut: 'Ctrl/Cmd+/' },
-      { title: 'Help guide', description: 'Open this in-app guide from the Help menu.', shortcut: 'Ctrl/Cmd+?' },
+      { title: 'Keyboard shortcuts', description: 'Open the shortcut reference from the Help menu anytime.', shortcut: ACCELERATORS.keyboardShortcuts },
+      { title: 'Help guide', description: 'Open this in-app guide from the Help menu.', shortcut: ACCELERATORS.helpGuide },
       { title: 'About panel', description: 'Review app identity and version information.' },
       { title: 'Update checks', description: 'Check for app updates from the Help menu and install downloaded updates from the update dialog.' },
     ],
@@ -123,6 +126,7 @@ const sections: GuideSection[] = [
 
 export const HelpGuide: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
+  const { isMac } = usePlatform();
   const [searchText, setSearchText] = useState('');
 
   const filteredSections = useMemo(() => {
@@ -137,12 +141,12 @@ export const HelpGuide: React.FC = () => {
       const items = section.items.filter((item) =>
         item.title.toLowerCase().includes(query) ||
         item.description.toLowerCase().includes(query) ||
-        item.shortcut?.toLowerCase().includes(query)
+        (item.shortcut ? formatShortcut(item.shortcut, isMac).toLowerCase().includes(query) : false)
       );
 
       return items.length > 0 ? [{ ...section, items }] : [];
     });
-  }, [searchText]);
+  }, [searchText, isMac]);
 
   const close = () => setDialog('helpGuide', false);
 
@@ -187,7 +191,7 @@ export const HelpGuide: React.FC = () => {
                   <div className="help-guide-item-title">{item.title}</div>
                   <div className="help-guide-item-body">
                     <p>{item.description}</p>
-                    {item.shortcut && <span className="help-guide-shortcut">{item.shortcut}</span>}
+                    {item.shortcut && <kbd className="help-guide-shortcut">{formatShortcut(item.shortcut, isMac)}</kbd>}
                   </div>
                 </div>
               ))}

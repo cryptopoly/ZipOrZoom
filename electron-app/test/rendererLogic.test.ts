@@ -14,6 +14,15 @@ import {
 import { formatShortcut, formatSize, sizeBaseFor } from '../src/renderer/utils/format';
 import { toolbarFit, TOOLBAR_BUTTON_WIDTH, TOOLBAR_DIVIDER_WIDTH } from '../src/renderer/utils/toolbarFit';
 import { isArchivePath, planDrop } from '../src/renderer/utils/archivePaths';
+import { ACCELERATORS } from '../src/renderer/utils/shortcuts';
+import * as fs from 'fs';
+import * as path from 'path';
+
+test('shortcut hints match the real menu accelerators', () => {
+  const menu = fs.readFileSync(path.join(process.cwd(), 'src/main/index.ts'), 'utf8');
+  const real = new Set([...menu.matchAll(/accelerator: '([^']+)'/g)].map((match) => match[1]));
+  assert.deepEqual([...new Set(Object.values(ACCELERATORS))].sort(), [...real].sort());
+});
 
 function item(path: string, extra: Partial<ListItem> = {}): ListItem {
   const isDirectory = path.endsWith('/');
@@ -93,7 +102,8 @@ test('rangeIds covers both directions', () => {
 test('sizes use 1000 on macOS and 1024 elsewhere', () => {
   assert.equal(sizeBaseFor('darwin'), 1000);
   assert.equal(sizeBaseFor('win32'), 1024);
-  assert.equal(formatSize(0), '--');
+  assert.equal(formatSize(0), '0 B');
+  assert.equal(formatSize(-1), '--');
   assert.equal(formatSize(999, 1000), '999 B');
   assert.equal(formatSize(1500, 1000), '1.5 KB');
   assert.equal(formatSize(1500, 1024), '1.5 KB');

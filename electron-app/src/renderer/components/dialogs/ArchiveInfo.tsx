@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useArchive, toErrorMessage } from '../../hooks/useArchive';
 import { Dialog } from '../Dialog';
+import { formatSize as formatSizeForPlatform, sizeBaseFor } from '../../utils/format';
+import { currentPlatform } from '../../hooks/usePlatform';
 
 export const ArchiveInfo: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
@@ -143,9 +145,8 @@ const InfoRow: React.FC<{ label: string; value: string; mono?: boolean }> = ({ l
   </>
 );
 
+/** Finder-style 1000s on macOS, 1024s elsewhere. */
 function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return formatSizeForPlatform(bytes, sizeBaseFor(currentPlatform()));
 }
+

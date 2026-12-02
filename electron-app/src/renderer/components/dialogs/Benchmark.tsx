@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { BenchmarkResult, BenchmarkRunSummary, BenchmarkSystemInfo } from '../../types';
 import { Dialog } from '../Dialog';
+import { formatSize as formatSizeForPlatform, sizeBaseFor } from '../../utils/format';
+import { currentPlatform } from '../../hooks/usePlatform';
 
 const FORMATS: Array<{ key: 'zip' | 'tarGz' | 'tarBz2' | 'tarXz'; label: string }> = [
   { key: 'zip', label: 'ZIP' },
@@ -212,11 +214,11 @@ function speed(bytes: number, seconds: number): number {
   return bytes / (1_048_576 * seconds);
 }
 
+/** Finder-style 1000s on macOS, 1024s elsewhere. */
 function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return formatSizeForPlatform(bytes, sizeBaseFor(currentPlatform()));
 }
+
 
 function displayFormat(format: BenchmarkResult['format']): string {
   switch (format) {

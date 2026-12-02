@@ -3,6 +3,9 @@ import { useArchive } from '../hooks/useArchive';
 import { skippedFiles, toErrorMessage } from '../utils/appError';
 import { isArchivePath, planDrop } from '../utils/archivePaths';
 import { DropOverlay } from './DropOverlay';
+import { usePlatform } from '../hooks/usePlatform';
+import { formatShortcut } from '../utils/format';
+import { ACCELERATORS } from '../utils/shortcuts';
 import type { Preferences, WatchActivity, WatchRule } from '../types';
 import appIcon from '../assets/ziporzoom-mark.svg';
 import { ThemeToggle } from './ThemeToggle';
@@ -171,19 +174,19 @@ export const Dashboard: React.FC = () => {
           <ActionCard
             icon={'\uD83D\uDCC1'}
             title="Open Archive"
-            shortcut="Ctrl/Cmd+O"
+            shortcut={ACCELERATORS.openArchive}
             onClick={handleOpen}
           />
           <ActionCard
             icon="+"
             title="Create New"
-            shortcut="Ctrl/Cmd+N"
+            shortcut={ACCELERATORS.newArchive}
             onClick={() => setDialog('createDialog', true)}
           />
           <ActionCard
             icon="?"
             title="Help Guide"
-            shortcut="Ctrl/Cmd+?"
+            shortcut={ACCELERATORS.helpGuide}
             onClick={() => setDialog('helpGuide', true)}
           />
         </section>
@@ -270,13 +273,17 @@ const ActionCard: React.FC<{
   title: string;
   shortcut: string;
   onClick: () => void;
-}> = ({ icon, title, shortcut, onClick }) => (
-  <button className="dashboard-action-card" onClick={onClick}>
-    <span className="dashboard-action-icon">{icon}</span>
-    <span className="dashboard-action-title">{title}</span>
-    <span className="dashboard-action-shortcut">{shortcut}</span>
-  </button>
-);
+}> = ({ icon, title, shortcut, onClick }) => {
+  const { isMac } = usePlatform();
+  const keys = formatShortcut(shortcut, isMac);
+  return (
+    <button className="dashboard-action-card" onClick={onClick} aria-keyshortcuts={shortcut.replace('CmdOrCtrl', isMac ? 'Meta' : 'Control')}>
+      <span className="dashboard-action-icon" aria-hidden="true">{icon}</span>
+      <span className="dashboard-action-title">{title}</span>
+      <kbd className="dashboard-action-shortcut">{keys}</kbd>
+    </button>
+  );
+};
 
 const DashboardSection: React.FC<{
   title: string;

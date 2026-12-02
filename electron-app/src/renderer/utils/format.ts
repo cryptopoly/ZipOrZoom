@@ -5,7 +5,7 @@
  * Units keep their familiar names (KB, MB, GB) in both cases, as Finder and Explorer do.
  */
 export function formatSize(bytes: number, base: 1000 | 1024 = 1024): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '--';
+  if (!Number.isFinite(bytes) || bytes < 0) return '--';
   if (bytes < base) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let value = bytes / base;

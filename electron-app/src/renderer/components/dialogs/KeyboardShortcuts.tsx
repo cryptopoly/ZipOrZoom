@@ -1,72 +1,69 @@
 import React from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { usePlatform } from '../../hooks/usePlatform';
+import { formatShortcut } from '../../utils/format';
+import { ACCELERATORS, listShortcuts, type ShortcutName } from '../../utils/shortcuts';
 import { Dialog } from '../Dialog';
 
-const sections = [
+const menuSections: { title: string; shortcuts: [string, ShortcutName][] }[] = [
   {
     title: 'File',
     shortcuts: [
-      ['New Archive', 'Ctrl/Cmd+N'],
-      ['Open Archive', 'Ctrl/Cmd+O'],
-      ['Close Archive', 'Ctrl/Cmd+W'],
-      ['Reveal in File Manager', 'Shift+Ctrl/Cmd+R'],
-      ['Preferences', 'Ctrl/Cmd+,'],
+      ['New Archive', 'newArchive'],
+      ['Open Archive', 'openArchive'],
+      ['Close Archive', 'closeArchive'],
+      ['Reveal in File Manager', 'revealArchive'],
+      ['Preferences', 'preferences'],
     ],
   },
   {
     title: 'Commands',
     shortcuts: [
-      ['Add Files to Current Archive', 'Shift+Ctrl/Cmd+A'],
-      ['Extract', 'Ctrl/Cmd+E'],
-      ['Test Archive', 'Ctrl/Cmd+T'],
-      ['Find Files', 'Ctrl/Cmd+F'],
-      ['Archive Information', 'Shift+Ctrl/Cmd+I'],
-      ['Flat View', 'Shift+Ctrl/Cmd+L'],
-    ],
-  },
-  {
-    title: 'Tools',
-    shortcuts: [
-      ['Hash / Checksum', 'Shift+Ctrl/Cmd+H'],
-      ['Compare Archives', 'Alt+Ctrl/Cmd+D'],
-      ['Batch Operations', 'Shift+Ctrl/Cmd+B'],
-      ['Compression Presets', 'Shift+Ctrl/Cmd+P'],
+      ['Add Files to Current Archive', 'addFiles'],
+      ['Extract', 'extract'],
+      ['Test Archive', 'testArchive'],
+      ['Find Files', 'find'],
+      ['Archive Information', 'archiveInfo'],
+      ['Flat View', 'flatView'],
     ],
   },
   {
     title: 'Help',
     shortcuts: [
-      ['Help Guide', 'Ctrl/Cmd+?'],
-      ['Keyboard Shortcuts', 'Ctrl/Cmd+/'],
-    ],
-  },
-  {
-    title: 'Navigation',
-    shortcuts: [
-      ['Preview Selected File', 'Space'],
+      ['Help Guide', 'helpGuide'],
+      ['Keyboard Shortcuts', 'keyboardShortcuts'],
     ],
   },
 ];
 
 export const KeyboardShortcuts: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
+  const { isMac } = usePlatform();
 
   const close = () => setDialog('keyboardShortcuts', false);
+
+  const sections: { title: string; rows: [string, string][] }[] = [
+    ...menuSections.map((section) => ({
+      title: section.title,
+      rows: section.shortcuts.map(([label, name]) => [label, formatShortcut(ACCELERATORS[name], isMac)] as [string, string]),
+    })),
+    { title: 'File List', rows: listShortcuts(isMac) },
+  ];
 
   return (
     <Dialog title="Keyboard Shortcuts" onClose={close} className="dialog-wide">
       <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 18, maxHeight: 520, overflowY: 'auto' }}>
         {sections.map((section) => (
-          <section key={section.title}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)' }}>{section.title}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-              {section.shortcuts.map(([label, keys]) => (
+          <section key={section.title} aria-labelledby={`shortcuts-${section.title}`}>
+            <h3 id={`shortcuts-${section.title}`} style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)', margin: 0 }}>{section.title}</h3>
+            <dl style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+              {section.rows.map(([label, keys]) => (
                 <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12 }}>
-                  <span>{label}</span>
-                  <span className="help-guide-shortcut">{keys}</span>
+                  <dt>{label}</dt>
+                  <dd style={{ margin: 0 }}><kbd className="help-guide-shortcut">{keys}</kbd></dd>
                 </div>
               ))}
-            </div>
+            </dl>
           </section>
         ))}
       </div>
