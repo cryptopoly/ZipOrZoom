@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Quick Look grants read access to the previewed file; nothing else is needed. -->
+<!--
+Quick Look grants read access to the previewed file. Unlike the normal app
+sandbox, the Quick Look preview profile (/System/Library/Sandbox/Profiles/
+quicklook-preview.sb) denies process-fork and process-exec, so posix_spawn
+fails with EPERM even for /usr/bin/true. These two rules re-allow exactly one
+program: the 7zz inside this extension's own bundle (application_bundle is the
+appex path, so it works wherever the app is installed).
+-->
 <plist version="1.0">
 <dict>
     <key>com.apple.security.app-sandbox</key>
     <true/>
+    <key>com.apple.security.temporary-exception.sbpl</key>
+    <array>
+        <string>(allow process-fork)</string>
+        <string>(allow process-exec (literal (string-append (param "application_bundle") "/Contents/MacOS/7zz")))</string>
+    </array>
 </dict>
 </plist>

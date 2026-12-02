@@ -3,7 +3,8 @@ import QuickLookUI
 
 /// Data-based Quick Look preview: lists an archive's contents as HTML.
 /// Listing runs the 7zz copied into this extension's own bundle
-/// (Contents/MacOS/7zz), under the limits in ListingLimits.
+/// (Contents/MacOS/7zz; QuickLook.entitlements allows running it), under the
+/// limits in ListingLimits.
 /// Compiled together with Sources/ArchiveListing by build-mac-extensions.sh.
 @objc(PreviewProvider)
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {

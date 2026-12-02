@@ -55,7 +55,7 @@ bundle() {
 }
 
 adhoc_sign() {
-  codesign --force --sign - --options runtime --entitlements "$1" "$2"
+  codesign --force --sign - --options runtime --entitlements "$@"
 }
 
 echo "Building Quick Look extension (${VERSION})..."
@@ -64,8 +64,8 @@ compile ZipOrZoomQuickLook "${QL_APPEX}/Contents/MacOS/ZipOrZoomQuickLook" \
   Foundation QuickLookUI UniformTypeIdentifiers -- \
   "${REPO_DIR}/QuickLookExtension/PreviewProvider.swift" "${LISTING_SRC[@]}"
 
-# The preview lists archives with a 7zz inside its own bundle: a sandboxed
-# extension may run helpers it contains. Universal so one appex fits both builds.
+# The preview lists archives with a 7zz inside its own bundle (QuickLook.entitlements
+# allows running exactly that file). Universal so one appex fits both builds.
 SEVEN_ZIP_SLICES=()
 for arch in arm64 x64; do
   candidate="${APP_DIR}/vendor/7zip/darwin-${arch}/7zz"
@@ -91,7 +91,7 @@ compile ZipOrZoomFinder "${FINDER_APPEX}/Contents/MacOS/ZipOrZoomFinder" \
   "${REPO_DIR}/Sources/ArchiveListing/ArchiveNames.swift" \
   "${REPO_DIR}/Sources/ArchiveListing/HandOffURL.swift"
 
-adhoc_sign "${REPO_DIR}/QuickLookExtension/SevenZipHelper.entitlements" "${QL_APPEX}/Contents/MacOS/7zz"
+adhoc_sign "${REPO_DIR}/QuickLookExtension/SevenZipHelper.entitlements" --identifier com.ziporzoom.app.quicklook.7zz "${QL_APPEX}/Contents/MacOS/7zz"
 adhoc_sign "${REPO_DIR}/QuickLookExtension/QuickLook.entitlements" "${QL_APPEX}"
 adhoc_sign "${REPO_DIR}/FinderExtension/FinderExtension.entitlements" "${FINDER_APPEX}"
 

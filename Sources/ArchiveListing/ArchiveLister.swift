@@ -45,7 +45,9 @@ public enum ArchiveLister {
 
     public static func list(_ archive: URL, sevenZip: URL?, limits: ListingLimits = ListingLimits()) -> Result<SevenZipListing.Parsed, ListingError> {
         guard let kind = ArchiveNames.kind(of: archive.lastPathComponent) else { return .failure(.unsupportedFormat) }
-        guard let sevenZip, FileManager.default.isExecutableFile(atPath: sevenZip.path) else { return .failure(.toolMissing) }
+        // Not isExecutableFile: inside the Quick Look sandbox access(X_OK) reports
+        // false for the bundled 7zz even though it can be run.
+        guard let sevenZip, FileManager.default.fileExists(atPath: sevenZip.path) else { return .failure(.toolMissing) }
 
         let lister = Process()
         lister.executableURL = sevenZip
