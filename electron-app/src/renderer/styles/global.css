@@ -27,6 +27,9 @@
   --accent: #8B5CF6;
   --accent-hover: #a78bfa;
   --accent-active: #7C3AED;
+  --accent-strong: #7C3AED;
+  --link: #a78bfa;
+  --text-disabled: #8a8b9a;
   --accent-rgb: 139, 92, 246;
   --accent-soft: rgba(139, 92, 246, 0.18);
   --danger: #ef4444;
@@ -72,6 +75,9 @@
   --accent: #3B82F6;
   --accent-hover: #60a5fa;
   --accent-active: #2563EB;
+  --accent-strong: #2563EB;
+  --link: #1d4ed8;
+  --text-disabled: #6e6f78;
   --accent-rgb: 59, 130, 246;
   --accent-soft: rgba(59, 130, 246, 0.14);
   --danger: #dc2626;
@@ -113,6 +119,9 @@
     --accent: #3B82F6;
     --accent-hover: #60a5fa;
     --accent-active: #2563EB;
+  --accent-strong: #2563EB;
+  --link: #1d4ed8;
+  --text-disabled: #6e6f78;
     --accent-rgb: 59, 130, 246;
     --accent-soft: rgba(59, 130, 246, 0.14);
     --danger: #dc2626;
@@ -509,8 +518,26 @@ tr.selected td {
   height: 0;
 }
 
+.breadcrumb-list {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.breadcrumb-entry {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .breadcrumb-item {
-  color: var(--accent);
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--link);
   cursor: pointer;
   padding: 2px 4px;
   border-radius: 3px;
@@ -595,6 +622,93 @@ tr.selected td {
 
 .file-list table {
   table-layout: fixed;
+}
+
+.file-list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  padding: 0;
+}
+
+.file-list thead th > span {
+  display: block;
+  padding: 0 12px;
+}
+
+.th-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.col-size .th-button,
+.col-compressed .th-button,
+.col-ratio .th-button {
+  justify-content: flex-end;
+}
+
+.th-button:focus-visible {
+  outline-offset: -2px;
+}
+
+.file-list tbody tr {
+  height: 28px;
+}
+
+.file-list tbody td {
+  padding-top: 0;
+  padding-bottom: 0;
+  height: 28px;
+  line-height: 27px;
+}
+
+.file-list tbody tr.spacer-row td {
+  padding: 0;
+  border: none;
+  height: auto;
+}
+
+.file-list tbody tr:focus {
+  outline: none;
+}
+
+.file-list tbody tr:focus-visible td,
+.file-list tbody tr.focused:focus td {
+  box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
+}
+
+.file-list tbody tr:focus-visible td:first-child,
+.file-list tbody tr.focused:focus td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent), inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
+}
+
+.file-list-empty {
+  text-align: center;
+  color: var(--text-muted);
+  height: 60px !important;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .file-list .col-icon {
@@ -1999,15 +2113,33 @@ tr.selected td {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   padding: 6px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: var(--font-ui);
   cursor: pointer;
   font-size: 13px;
   color: var(--text-primary);
 }
 
-.context-menu-item:hover {
-  background: var(--accent);
+.context-menu-item:hover,
+.context-menu-item:focus {
+  background: var(--accent-strong);
   color: #ffffff;
+  outline: none;
+}
+
+.context-menu-item:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+  background: transparent;
+}
+
+.context-menu-icon {
+  width: 16px;
+  text-align: center;
 }
 
 .context-menu-divider {

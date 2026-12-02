@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ArchiveItem, ArchiveInfo, SortField, SortDirection } from '../types';
+import { buildListingIndex, displayedItems, rangeIds, type ListingIndex } from '../utils/listing';
 import { CodedError, ErrorCode, errorCode, skippedFiles, toErrorMessage } from '../utils/appError';
 
 export { toErrorMessage };
@@ -49,8 +50,13 @@ interface ArchiveState {
   archiveURL: string | null;
   archiveInfo: ArchiveInfo | null;
   items: ArchiveItem[];
+  /** Children per folder, built once per load. */
+  listingIndex: ListingIndex<ArchiveItem>;
   displayedItems: ArchiveItem[];
   selectedItems: Set<string>;
+  /** Row that keyboard focus and Shift ranges start from. */
+  focusedId: string | null;
+  selectionAnchor: string | null;
   currentPath: string;
   pathHistory: string[];
   pathForwardStack: string[];
@@ -112,6 +118,9 @@ interface ArchiveState {
   testArchive: () => Promise<{ success: boolean; output: string }>;
   deleteSelected: () => Promise<void>;
   selectItem: (id: string, multi?: boolean) => void;
+  /** Select from the anchor to `id` (Shift-click, Shift-arrows). `additive` keeps the rest. */
+  selectRange: (id: string, additive?: boolean) => void;
+  setFocusedId: (id: string | null) => void;
   selectAll: () => void;
   clearSelection: () => void;
   setSort: (field: SortField) => void;
@@ -168,7 +177,7 @@ async function runExtraction(
 }
 
 function getDisplayedItems(
-  items: ArchiveItem[],
+  index: ListingIndex<ArchiveItem>,
   currentPath: string,
   searchQuery: string,
   isFlatView: boolean,
@@ -176,71 +185,21 @@ function getDisplayedItems(
   sortField: SortField,
   sortDirection: SortDirection
 ): ArchiveItem[] {
-  let filtered: ArchiveItem[];
-
-  if (isFlatView) {
-    filtered = items.filter((item) => !item.isDirectory);
-  } else {
-    filtered = items.filter((item) => {
-      if (currentPath === '') {
-        const parts = item.path.split('/').filter(Boolean);
-        return parts.length === 1;
-      }
-      const prefix = currentPath.endsWith('/') ? currentPath : currentPath + '/';
-      if (!item.path.startsWith(prefix)) return false;
-      const remaining = item.path.slice(prefix.length);
-      const parts = remaining.split('/').filter(Boolean);
-      return parts.length === 1;
-    });
-  }
-
-  if (!showHiddenFiles) {
-    filtered = filtered.filter((item) => !item.name.startsWith('.'));
-  }
-
-  if (searchQuery.trim()) {
-    const q = searchQuery.toLowerCase();
-    filtered = filtered.filter((item) => item.name.toLowerCase().includes(q));
-  }
-
-  // Sort
-  filtered.sort((a, b) => {
-    // Directories first
-    if (a.isDirectory !== b.isDirectory) {
-      return a.isDirectory ? -1 : 1;
-    }
-
-    let cmp = 0;
-    switch (sortField) {
-      case 'name':
-        cmp = a.name.localeCompare(b.name);
-        break;
-      case 'size':
-        cmp = a.size - b.size;
-        break;
-      case 'compressedSize':
-        cmp = a.compressedSize - b.compressedSize;
-        break;
-      case 'modified':
-        cmp = a.modified.localeCompare(b.modified);
-        break;
-      case 'ratio':
-        cmp = a.ratio - b.ratio;
-        break;
-    }
-    return sortDirection === 'asc' ? cmp : -cmp;
-  });
-
-  return filtered;
+  return displayedItems(index, currentPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection);
 }
+
+const EMPTY_INDEX: ListingIndex<ArchiveItem> = buildListingIndex<ArchiveItem>([]);
 
 export const useArchive = create<ArchiveState>((set, get) => ({
   // Initial state
   archiveURL: null,
   archiveInfo: null,
   items: [],
+  listingIndex: EMPTY_INDEX,
   displayedItems: [],
   selectedItems: new Set(),
+  focusedId: null,
+  selectionAnchor: null,
   currentPath: '',
   pathHistory: [],
   pathForwardStack: [],
@@ -294,12 +253,17 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       const { result, password: usedPassword } = await get().withPassword(path, password, (pw) =>
         window.api.openArchive(path, pw)
       );
+      const listingIndex = buildListingIndex(result.items);
       set({
         archiveURL: path,
         archiveInfo: result.info,
         items: result.items,
+        listingIndex,
+        focusedId: null,
+        selectionAnchor: null,
+        searchQuery: '',
         displayedItems: getDisplayedItems(
-          result.items,
+          listingIndex,
           '',
           '',
           false,
@@ -334,8 +298,11 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       archiveURL: null,
       archiveInfo: null,
       items: [],
+      listingIndex: EMPTY_INDEX,
       displayedItems: [],
       selectedItems: new Set(),
+      focusedId: null,
+      selectionAnchor: null,
       currentPath: '',
       pathHistory: [],
       pathForwardStack: [],
@@ -348,46 +315,48 @@ export const useArchive = create<ArchiveState>((set, get) => ({
 
   navigateInto: (item: ArchiveItem) => {
     if (!item.isDirectory) return;
-    const { currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     const newPath = item.path;
-    const newDisplayed = getDisplayedItems(items, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection);
+    const newDisplayed = getDisplayedItems(listingIndex, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection);
     set({
       currentPath: newPath,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: [],
       displayedItems: newDisplayed,
       selectedItems: new Set(),
+      focusedId: null,
+      selectionAnchor: null,
     });
   },
 
   goBack: () => {
-    const { pathHistory, currentPath, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { pathHistory, currentPath, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (pathHistory.length === 0) return;
     const prev = pathHistory[pathHistory.length - 1];
     set({
       currentPath: prev,
       pathHistory: pathHistory.slice(0, -1),
       pathForwardStack: [currentPath, ...get().pathForwardStack],
-      displayedItems: getDisplayedItems(items, prev, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, prev, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
 
   goForward: () => {
-    const { pathForwardStack, currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { pathForwardStack, currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (pathForwardStack.length === 0) return;
     const next = pathForwardStack[0];
     set({
       currentPath: next,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: pathForwardStack.slice(1),
-      displayedItems: getDisplayedItems(items, next, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, next, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
 
   goUp: () => {
-    const { currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (currentPath === '') return;
     const parts = currentPath.split('/').filter(Boolean);
     parts.pop();
@@ -396,19 +365,19 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       currentPath: newPath,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: [],
-      displayedItems: getDisplayedItems(items, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
 
   navigateToPath: (path: string) => {
-    const { currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (path === currentPath) return;
     set({
       currentPath: path,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: [],
-      displayedItems: getDisplayedItems(items, path, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, path, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
@@ -478,17 +447,37 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   selectItem: (id: string, multi?: boolean) => {
     const { selectedItems } = get();
     const newSelected = new Set(multi ? selectedItems : []);
-    if (newSelected.has(id)) {
+    if (multi && newSelected.has(id)) {
       newSelected.delete(id);
     } else {
       newSelected.add(id);
     }
-    set({ selectedItems: newSelected });
+    set({ selectedItems: newSelected, focusedId: id, selectionAnchor: id });
+  },
+
+  selectRange: (id: string, additive?: boolean) => {
+    const { displayedItems: shown, selectionAnchor, selectedItems } = get();
+    const anchorId = selectionAnchor ?? id;
+    let from = -1;
+    let to = -1;
+    for (let i = 0; i < shown.length && (from < 0 || to < 0); i += 1) {
+      if (shown[i].id === anchorId) from = i;
+      if (shown[i].id === id) to = i;
+    }
+    if (to < 0) return;
+    if (from < 0) from = to;
+    const next = new Set(additive ? selectedItems : []);
+    for (const rangeId of rangeIds(shown, from, to)) next.add(rangeId);
+    set({ selectedItems: next, focusedId: id, selectionAnchor: shown[from].id });
+  },
+
+  setFocusedId: (id: string | null) => {
+    set({ focusedId: id });
   },
 
   selectAll: () => {
-    const { displayedItems } = get();
-    set({ selectedItems: new Set(displayedItems.map((i) => i.id)) });
+    const { displayedItems: shown } = get();
+    set({ selectedItems: new Set(shown.map((i) => i.id)) });
   },
 
   clearSelection: () => {
@@ -496,20 +485,20 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   },
 
   setSort: (field: SortField) => {
-    const { sortField, sortDirection, items, currentPath, searchQuery, isFlatView, showHiddenFiles } = get();
+    const { sortField, sortDirection, listingIndex, currentPath, searchQuery, isFlatView, showHiddenFiles } = get();
     const newDirection = sortField === field && sortDirection === 'asc' ? 'desc' : 'asc';
     set({
       sortField: field,
       sortDirection: newDirection,
-      displayedItems: getDisplayedItems(items, currentPath, searchQuery, isFlatView, showHiddenFiles, field, newDirection),
+      displayedItems: getDisplayedItems(listingIndex, currentPath, searchQuery, isFlatView, showHiddenFiles, field, newDirection),
     });
   },
 
   setSearch: (query: string) => {
-    const { items, currentPath, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
+    const { listingIndex, currentPath, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
     set({
       searchQuery: query,
-      displayedItems: getDisplayedItems(items, currentPath, query, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, currentPath, query, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
@@ -519,12 +508,12 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   },
 
   toggleFlatView: () => {
-    const { items, currentPath, searchQuery, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
+    const { listingIndex, currentPath, searchQuery, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
     const nextFlatView = !isFlatView;
     set({
       isFlatView: nextFlatView,
       displayedItems: getDisplayedItems(
-        items,
+        listingIndex,
         currentPath,
         searchQuery,
         nextFlatView,
@@ -630,7 +619,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => {
     const nextShowHiddenFiles = prefs.showHiddenFiles ?? true;
     const nextTheme: 'dark' | 'light' = prefs.theme === 'light' ? 'light' : 'dark';
-    const { items, currentPath, searchQuery, isFlatView, sortField, sortDirection } = get();
+    const { listingIndex, currentPath, searchQuery, isFlatView, sortField, sortDirection } = get();
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-theme', nextTheme);
     }
@@ -643,7 +632,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       showHiddenFiles: nextShowHiddenFiles,
       theme: nextTheme,
       displayedItems: getDisplayedItems(
-        items,
+        listingIndex,
         currentPath,
         searchQuery,
         isFlatView,
@@ -686,11 +675,13 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     if (!archiveURL) return;
     try {
       const result = await window.api.openArchive(archiveURL, password || undefined);
+      const listingIndex = buildListingIndex(result.items);
       set({
         items: result.items,
+        listingIndex,
         archiveInfo: result.info,
         displayedItems: getDisplayedItems(
-          result.items,
+          listingIndex,
           currentPath,
           searchQuery,
           isFlatView,

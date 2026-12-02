@@ -18,6 +18,25 @@ export const AddressBar: React.FC = () => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const didMountRef = useRef(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  // Typing updates the box at once; the list filters 150 ms after the last key.
+  const [draft, setDraft] = useState(searchQuery);
+  const debounceRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    setDraft(searchQuery);
+  }, [searchQuery]);
+
+  useEffect(() => () => window.clearTimeout(debounceRef.current), []);
+
+  const updateSearch = (value: string, immediate = false) => {
+    setDraft(value);
+    window.clearTimeout(debounceRef.current);
+    if (immediate) {
+      setSearch(value);
+    } else {
+      debounceRef.current = window.setTimeout(() => setSearch(value), 150);
+    }
+  };
 
   const archiveName = archiveURL ? archiveURL.split('/').pop() || archiveURL : '';
   const pathParts = currentPath ? currentPath.split('/').filter(Boolean) : [];
@@ -52,65 +71,82 @@ export const AddressBar: React.FC = () => {
         onClick={goBack}
         disabled={pathHistory.length === 0}
         title="Back"
+        aria-label="Back"
       >
-        {'\u25C0'}
+        <span aria-hidden="true">{'\u25C0'}</span>
       </button>
       <button
         className="nav-btn"
         onClick={goForward}
         disabled={pathForwardStack.length === 0}
         title="Forward"
+        aria-label="Forward"
       >
-        {'\u25B6'}
+        <span aria-hidden="true">{'\u25B6'}</span>
       </button>
       <button
         className="nav-btn"
         onClick={goUp}
         disabled={currentPath === ''}
-        title="Up"
+        title="Enclosing folder"
+        aria-label="Enclosing folder"
       >
-        {'\u25B2'}
+        <span aria-hidden="true">{'\u25B2'}</span>
       </button>
 
-      <div className="breadcrumbs">
-        {breadcrumbs.map((crumb, idx) => (
-          <React.Fragment key={crumb.path + idx}>
-            {idx > 0 && <span className="breadcrumb-sep">/</span>}
-            <span
-              className={`breadcrumb-item ${idx === breadcrumbs.length - 1 ? 'current' : ''}`}
-              onClick={() => {
-                if (idx < breadcrumbs.length - 1) {
-                  navigateToPath(crumb.path);
-                }
-              }}
-            >
-              {crumb.label}
-            </span>
-          </React.Fragment>
-        ))}
-      </div>
+      <nav className="breadcrumbs" aria-label="Folder path">
+        <ol className="breadcrumb-list">
+          {breadcrumbs.map((crumb, idx) => {
+            const isCurrent = idx === breadcrumbs.length - 1;
+            return (
+              <li key={crumb.path + idx} className="breadcrumb-entry">
+                {idx > 0 && <span className="breadcrumb-sep" aria-hidden="true">/</span>}
+                <button
+                  type="button"
+                  className={`breadcrumb-item ${isCurrent ? 'current' : ''}`}
+                  aria-current={isCurrent ? 'location' : undefined}
+                  onClick={() => {
+                    if (!isCurrent) navigateToPath(crumb.path);
+                  }}
+                >
+                  {crumb.label}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
 
       <div className={`address-search ${isSearchFocused ? 'is-focused' : ''}`}>
-        <span className="address-search-icon">{'\uD83D\uDD0D'}</span>
+        <span className="address-search-icon" aria-hidden="true">{'\uD83D\uDD0D'}</span>
         <input
           ref={searchInputRef}
-          type="text"
+          type="search"
+          aria-label={isFlatView ? 'Find across archive files' : 'Find in this folder'}
           placeholder={isFlatView ? 'Find across archive files...' : 'Find in archive...'}
-          value={searchQuery}
+          value={draft}
           onFocus={() => setIsSearchFocused(true)}
           onBlur={() => setIsSearchFocused(false)}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => updateSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') updateSearch(draft, true);
+            if (e.key === 'Escape' && draft) {
+              e.preventDefault();
+              updateSearch('', true);
+            }
+          }}
         />
-        {searchQuery && (
+        {draft && (
           <button
             className="address-search-clear"
             onClick={() => {
-              setSearch('');
+              updateSearch('', true);
               searchInputRef.current?.focus();
             }}
             title="Clear search"
+            aria-label="Clear search"
           >
-            {'\u2715'}
+            <span aria-hidden="true">{'\u2715'}</span>
           </button>
         )}
       </div>
