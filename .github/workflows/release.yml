@@ -115,6 +115,16 @@ jobs:
       - name: Fetch bundled 7-Zip (pinned, SHA-256 verified)
         run: npm run fetch:7zip
 
+      - name: Test macOS extension code
+        if: runner.os == 'macOS'
+        working-directory: .
+        run: swift test
+
+      # package:mac also runs this; a separate step makes extension build failures easy to spot.
+      - name: Build macOS Finder and Quick Look extensions
+        if: runner.os == 'macOS'
+        run: npm run build:mac-extensions
+
       - name: Build release artifacts
         run: npm run ${{ matrix.script }}
         env:
