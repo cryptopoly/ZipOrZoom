@@ -19,6 +19,12 @@ files:
   - "dist/**/*"
   - "package.json"
 
+# Bundled 7-Zip (see scripts/fetch-7zip.cjs). Each platform ships only its own
+# binary under resources/7zip/ together with 7-Zip's License.txt.
+extraResources:
+  - from: THIRD_PARTY_NOTICES.txt
+    to: THIRD_PARTY_NOTICES.txt
+
 mac:
   category: public.app-category.utilities
   icon: build/icon.icns
@@ -30,6 +36,11 @@ mac:
   extraResources:
     - from: build/native/ziporzoom-default-handler-helper
       to: ziporzoom-default-handler-helper
+    - from: vendor/7zip/darwin-${arch}
+      to: 7zip
+      filter:
+        - 7zz
+        - License.txt
   fileAssociations:
     - ext:
         - zip
@@ -101,6 +112,14 @@ mac:
 
 win:
   icon: build/icon.ico
+  extraResources:
+    - from: vendor/7zip/win32-${arch}
+      to: 7zip
+      filter:
+        - 7z.exe
+        - 7z.dll
+        - 7z.sfx
+        - License.txt
   target:
     - target: nsis
       arch:
@@ -121,6 +140,12 @@ linux:
   category: Utility
   maintainer: ZipOrZoom
   executableName: ziporzoom
+  extraResources:
+    - from: vendor/7zip/linux-${arch}
+      to: 7zip
+      filter:
+        - 7zz
+        - License.txt
   target:
     - target: AppImage
       arch:

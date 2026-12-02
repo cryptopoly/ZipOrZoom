@@ -67,16 +67,15 @@ test('encrypted zip keeps an archive comment', { skip }, async () => {
 test('encrypted zip without 7-Zip fails clearly instead of using ZipCrypto', { skip: needs('zip') }, async () => {
   const root = tempDir();
   const archive = path.join(root, 'aes.zip');
-  const realFindTool = processRunner.findTool;
-  (processRunner as { findTool: typeof realFindTool }).findTool = (name: string) =>
-    /^7z/.test(name) ? null : realFindTool(name);
+  const realFindSevenZip = processRunner.findSevenZip;
+  (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = () => null;
   try {
     await assert.rejects(
       ArchiveService.create(archive, [makeSource(root)], { format: 'zip', compressionLevel: 6, password: 'pw' }),
       /AES-256.*7-Zip|7-Zip.*AES-256/
     );
   } finally {
-    (processRunner as { findTool: typeof realFindTool }).findTool = realFindTool;
+    (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = realFindSevenZip;
   }
   assert.equal(fs.existsSync(archive), false, 'an archive was written anyway');
 });

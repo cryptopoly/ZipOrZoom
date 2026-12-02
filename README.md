@@ -56,11 +56,11 @@ The native Swift macOS app is not part of releases. It is being reduced to a Fin
 
 ## Requirements
 
-ZipOrZoom calls external tools for some formats. **They are not bundled yet**; bundling 7-Zip is planned (no date). Install what you need:
+ZipOrZoom calls external tools for some formats. **7-Zip is bundled with the desktop app** (7-Zip 26.06, GNU LGPL; license in the app resources), so you only need to install the other tools. A system 7-Zip is used only if the bundled copy is missing.
 
 | Need | Tool | macOS | Windows | Linux |
 |------|------|-------|---------|-------|
-| 7z archives, encrypted ZIP (AES-256) | 7-Zip (`7zz` or `7z`) | `brew install 7zip` | `winget install 7zip.7zip` | `sudo apt install 7zip` (or `p7zip-full`) |
+| 7z archives, encrypted ZIP (AES-256) | 7-Zip | bundled | bundled | bundled |
 | Read RAR | `unrar` | `brew install unrar` | WinRAR / `unrar` | `sudo apt install unrar` |
 | Create RAR | `rar` | `brew install rar` | WinRAR | `sudo apt install rar` |
 | zstd / lz4 / brotli TAR and single files | `zstd`, `lz4`, `brotli` | `brew install zstd lz4 brotli` | not tested | `sudo apt install zstd lz4 brotli` |

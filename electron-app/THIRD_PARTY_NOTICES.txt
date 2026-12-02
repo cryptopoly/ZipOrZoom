@@ -1,0 +1,24 @@
+ZipOrZoom third-party notices
+=============================
+
+7-Zip
+-----
+ZipOrZoom ships an unmodified copy of the 7-Zip command-line program
+(7zz on macOS and Linux; 7z.exe, 7z.dll and 7z.sfx on Windows).
+
+  7-Zip Copyright (C) 1999-2026 Igor Pavlov.
+  https://www.7-zip.org/
+
+7-Zip is licensed under the GNU LGPL (most of the code), the GNU LGPL with
+the unRAR license restriction (some code), and the BSD 3-clause and BSD
+2-clause licenses (some code). The full license text is installed next to
+the program in the application resources:
+
+  7zip/License.txt
+
+Source code for this 7-Zip release is available from the official project:
+  https://www.7-zip.org/download.html
+  https://github.com/ip7z/7zip/releases
+
+You may replace the bundled 7-Zip with another build: ZipOrZoom uses the
+system-wide 7-Zip when the bundled copy is missing.

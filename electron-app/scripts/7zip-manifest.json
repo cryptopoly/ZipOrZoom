@@ -1,0 +1,62 @@
+{
+  "version": "26.06",
+  "baseUrl": "https://github.com/ip7z/7zip/releases/download/26.06",
+  "archives": {
+    "7z2606-mac.tar.xz": "b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd",
+    "7z2606-mac-x64.tar.xz": "3af68b124052da7fc2a246c96b0bea6a68bfee389baa788f4cead1a133445586",
+    "7z2606-linux-x64.tar.xz": "2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e",
+    "7z2606-linux-arm64.tar.xz": "edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627",
+    "7z2606-x64.exe": "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec",
+    "7z2606.exe": "5e38f80c3752de43887e7a99ad10668c14bf64dcc929a636510b54616ea7dec7",
+    "7zr.exe": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"
+  },
+  "targets": {
+    "darwin-x64": {
+      "archive": "7z2606-mac-x64.tar.xz",
+      "files": [
+        "7zz",
+        "License.txt"
+      ]
+    },
+    "darwin-arm64": {
+      "archive": "7z2606-mac.tar.xz",
+      "files": [
+        "7zz",
+        "License.txt"
+      ]
+    },
+    "linux-x64": {
+      "archive": "7z2606-linux-x64.tar.xz",
+      "files": [
+        "7zz",
+        "License.txt"
+      ]
+    },
+    "linux-arm64": {
+      "archive": "7z2606-linux-arm64.tar.xz",
+      "files": [
+        "7zz",
+        "License.txt"
+      ]
+    },
+    "win32-x64": {
+      "archive": "7z2606-x64.exe",
+      "files": [
+        "7z.exe",
+        "7z.dll",
+        "7z.sfx",
+        "License.txt"
+      ]
+    },
+    "win32-ia32": {
+      "archive": "7z2606.exe",
+      "files": [
+        "7z.exe",
+        "7z.dll",
+        "7z.sfx",
+        "License.txt"
+      ]
+    }
+  },
+  "windowsExtractor": "7zr.exe"
+}

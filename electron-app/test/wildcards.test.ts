@@ -66,9 +66,11 @@ test('zip delete 7-Zip fallback (no zip tool) removes only that entry', { skip: 
 
   // Force the fallback: pretend to be Windows without zip.exe so 7-Zip is used.
   const realFindTool = processRunner.findTool;
+  const realFindSevenZip = processRunner.findSevenZip;
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   (processRunner as { findTool: typeof realFindTool }).findTool = (name: string) =>
-    name === 'zip' ? null : /^7zz?(\.exe)?$/.test(name) ? sevenZip() : realFindTool(name);
+    name === 'zip' ? null : realFindTool(name);
+  (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = () => sevenZip();
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
   let usedSevenZip = false;
   try {
@@ -85,6 +87,7 @@ test('zip delete 7-Zip fallback (no zip tool) removes only that entry', { skip: 
   } finally {
     Object.defineProperty(process, 'platform', platform);
     (processRunner as { findTool: typeof realFindTool }).findTool = realFindTool;
+    (processRunner as { findSevenZip: typeof realFindSevenZip }).findSevenZip = realFindSevenZip;
   }
 
   assert.equal(usedSevenZip, true, '7-Zip fallback was not used');

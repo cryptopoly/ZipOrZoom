@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { run, findTool } from './processRunner';
+import { run, findSevenZip } from './processRunner';
 import type {
   ArchiveItem, ExtractOptions, CreateArchiveOptions, FileHashResult,
 } from './types';
@@ -7,10 +7,7 @@ import { resolveArchiveSourceContext } from './archiveSourceContext';
 import { formatProcessFailure, PasswordRequiredError, IncorrectPasswordError } from './processError';
 
 function getToolPath(): string | null {
-  if (process.platform === 'win32') {
-    return findTool('7z') ?? findTool('7z.exe');
-  }
-  return findTool('7zz') ?? findTool('7z');
+  return findSevenZip();
 }
 
 /**

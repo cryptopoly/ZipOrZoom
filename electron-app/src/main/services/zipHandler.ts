@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { findTool, run } from './processRunner';
+import { findSevenZip, findTool, run } from './processRunner';
 import { SevenZipHandler } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, safePathOperand, escapeGlobPattern } from './archiveSourceContext';
@@ -15,11 +15,11 @@ function getZipPath(): string | null {
 }
 
 function getSevenZipEncryptionPath(): string | null {
-  return findTool('7zz') ?? findTool('7z') ?? findTool('7z.exe');
+  return findSevenZip();
 }
 
 function getSevenZipFallbackPath(): string | null {
-  return process.platform === 'win32' ? (findTool('7z') ?? findTool('7z.exe')) : null;
+  return process.platform === 'win32' ? findSevenZip() : null;
 }
 
 /**

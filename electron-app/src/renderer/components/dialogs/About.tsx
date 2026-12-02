@@ -48,6 +48,12 @@ export const About: React.FC = () => {
             <div>Platform: {platform}</div>
             <div>Electron + React + TypeScript</div>
           </div>
+
+          <div className="text-muted" style={{ fontSize: 11, marginTop: 12, lineHeight: 1.5 }}>
+            Includes 7-Zip, Copyright (C) 1999-2026 Igor Pavlov, under the GNU LGPL
+            (with unRAR restriction) and BSD licenses. See 7zip/License.txt and
+            THIRD_PARTY_NOTICES.txt in the app resources.
+          </div>
         </div>
 
         <div className="dialog-footer" style={{ justifyContent: 'center' }}>

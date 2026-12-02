@@ -112,6 +112,9 @@ jobs:
           done
           exit "${missing}"
 
+      - name: Fetch bundled 7-Zip (pinned, SHA-256 verified)
+        run: npm run fetch:7zip
+
       - name: Build release artifacts
         run: npm run ${{ matrix.script }}
         env:

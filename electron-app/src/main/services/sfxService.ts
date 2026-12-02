@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ArchiveService } from './archiveService';
-import { findTool, run } from './processRunner';
+import { findSevenZip, run } from './processRunner';
 import { detectFormat } from './types';
 
 export const SfxService = {
@@ -67,7 +67,7 @@ function buildSfxPath(archivePath: string, extension: 'exe' | 'sh'): string {
 }
 
 async function createWindowsSfx(archivePath: string, outputPath?: string): Promise<string> {
-  const toolPath = findTool('7z') ?? findTool('7z.exe');
+  const toolPath = findSevenZip();
   if (!toolPath) {
     throw new Error('Windows SFX creation requires 7-Zip. Install 7-Zip and try again.');
   }
