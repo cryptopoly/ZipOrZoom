@@ -115,6 +115,7 @@ export const TarHandler = {
     }
 
     if (options.preservePermissions) args.push('-p');
+    if (!options.overwriteExisting) args.push('-k');
     if (options.selectedPaths?.length) {
       args.push('--', ...options.selectedPaths.map(escapeGlobPattern));
     }

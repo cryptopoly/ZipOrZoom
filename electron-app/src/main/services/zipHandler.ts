@@ -1,9 +1,10 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import { findTool, run } from './processRunner';
 import { SevenZipHandler } from './sevenZipHandler';
 import type { ArchiveItem, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, safePathOperand, escapeGlobPattern } from './archiveSourceContext';
-import { formatProcessFailure } from './processError';
+import { formatProcessFailure, SkippedExistingFilesError } from './processError';
 
 function getUnzipPath(): string | null {
   return process.platform === 'win32' ? findTool('unzip') : '/usr/bin/unzip';
@@ -105,13 +106,17 @@ export const ZipHandler = {
     }
 
     const args: string[] = [];
-    if (options.overwriteExisting) args.push('-o');
+    // -n: never overwrite (without it unzip prompts, stdin is closed, and it silently skips)
+    args.push(options.overwriteExisting ? '-o' : '-n');
     if (options.password) args.push(`-P${options.password}`);
     args.push(safePathOperand(archivePath));
-    if (options.selectedPaths?.length) {
-      args.push(...expandSelectedZipPaths(options.selectedPaths));
-    }
+    const patterns = options.selectedPaths?.length ? expandSelectedZipPaths(options.selectedPaths) : [];
+    args.push(...patterns);
     args.push('-d', options.destination);
+
+    const skipped = options.overwriteExisting
+      ? []
+      : await findExistingZipEntries(unzipPath, archivePath, patterns, options.destination);
 
     fs.mkdirSync(options.destination, { recursive: true });
 
@@ -121,6 +126,9 @@ export const ZipHandler = {
     }
     if (!result.succeeded && result.exitCode !== 1) {
       throw new Error(`Extraction failed: ${result.stderr}`);
+    }
+    if (skipped.length > 0) {
+      throw new SkippedExistingFilesError(skipped);
     }
   },
 
@@ -255,6 +263,22 @@ export const ZipHandler = {
     }
   },
 };
+
+/** File entries (matching the unzip patterns) that already exist in the destination. */
+async function findExistingZipEntries(
+  unzipPath: string,
+  archivePath: string,
+  patterns: string[],
+  destination: string
+): Promise<string[]> {
+  const result = await run(unzipPath, ['-Z1', safePathOperand(archivePath), ...patterns]);
+  if (!result.succeeded) return [];
+  return result.stdout
+    .split('\n')
+    .map((line) => line.replace(/\r$/, ''))
+    .filter((name) => name && !name.endsWith('/'))
+    .filter((name) => fs.existsSync(path.join(destination, name)));
+}
 
 function expandSelectedZipPaths(selectedPaths: string[]): string[] {
   const expanded = new Set<string>();

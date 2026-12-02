@@ -50,7 +50,7 @@ export const SevenZipHandler = {
     if (!tool) throw new Error('7zip not found. Install it via Homebrew: brew install 7zip');
 
     const args: string[] = ['x'];
-    if (options.overwriteExisting) args.push('-aoa');
+    args.push(options.overwriteExisting ? '-aoa' : '-aos');
     args.push(passwordSwitch(options.password));
     args.push(`-o${options.destination}`);
     // -spd: selected names are literal, never wildcards

@@ -70,6 +70,7 @@ export const RarHandler = {
 
     if (tool.type === 'bsdtar') {
       const args = ['-x', '-f', archivePath, '-C', options.destination];
+      if (!options.overwriteExisting) args.push('-k');
       if (options.selectedPaths?.length) args.push('--', ...options.selectedPaths.map(escapeGlobPattern));
       const result = await run(tool.path, args);
 
@@ -231,7 +232,7 @@ async function extractWithUnrar(
   unrarPath: string
 ): Promise<void> {
   const args: string[] = ['x'];
-  if (options.overwriteExisting) args.push('-o+');
+  args.push(options.overwriteExisting ? '-o+' : '-o-');
   if (options.password) args.push(`-p${options.password}`);
   args.push('--', archivePath);
   if (options.selectedPaths?.length) args.push(...options.selectedPaths);
