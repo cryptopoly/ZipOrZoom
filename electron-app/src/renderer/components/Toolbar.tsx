@@ -1,5 +1,5 @@
 import React from 'react';
-import { useArchive } from '../hooks/useArchive';
+import { useArchive, toErrorMessage } from '../hooks/useArchive';
 
 interface ToolbarButtonProps {
   icon: string;
@@ -63,7 +63,9 @@ export const Toolbar: React.FC = () => {
         icon={'\uD83D\uDC41'}
         label="View"
         onClick={() => {
-          void handleView().catch(() => {});
+          void handleView().catch((err) => {
+            useArchive.getState().setError(toErrorMessage(err, 'Could not open the file.'));
+          });
         }}
         disabled={!hasArchive || selectedItems.size !== 1}
       />

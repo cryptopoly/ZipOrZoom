@@ -16,6 +16,20 @@ export interface CreateDialogDraft {
   splitSizeBytes?: number;
 }
 
+export interface ConfirmRequest {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  resolve: (confirmed: boolean) => void;
+}
+
+/** Readable message from an IPC error (drops Electron's "Error invoking remote method" prefix). */
+export function toErrorMessage(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const cleaned = raw.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, '').trim();
+  return cleaned || fallback;
+}
+
 interface ArchiveState {
   // Archive data
   archiveURL: string | null;
@@ -71,6 +85,7 @@ interface ArchiveState {
   passwordPromptMessage: string;
   showKeyboardShortcuts: boolean;
   createDialogDraft: CreateDialogDraft | null;
+  confirmRequest: ConfirmRequest | null;
 
   // Actions
   openArchive: (path: string, password?: string) => Promise<void>;
@@ -104,6 +119,9 @@ interface ArchiveState {
   setDialog: (name: string, open: boolean) => void;
   setStatusMessage: (msg: string) => void;
   refreshArchive: () => Promise<void>;
+  setError: (error: string | null) => void;
+  requestConfirm: (request: Omit<ConfirmRequest, 'resolve'>) => Promise<boolean>;
+  resolveConfirm: (confirmed: boolean) => void;
 }
 
 function getDisplayedItems(
@@ -226,6 +244,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   passwordPromptMessage: '',
   showKeyboardShortcuts: false,
   createDialogDraft: null,
+  confirmRequest: null,
 
   // Actions
   openArchive: async (path: string, password?: string) => {
@@ -258,7 +277,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
         statusMessage: `Opened: ${path.split('/').pop()}`,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to open archive';
+      const message = toErrorMessage(err, 'Failed to open archive');
       const looksPasswordRelated = /password/i.test(message);
       set({
         isLoading: false,
@@ -360,27 +379,33 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     });
   },
 
+  // Both extract actions rethrow so callers (ExtractDialog) can show the real error.
   extractAll: async (destination: string) => {
     const { archiveURL, password } = get();
-    if (!archiveURL) return;
+    if (!archiveURL) throw new Error('No archive is open.');
     set({ isLoading: true, statusMessage: 'Extracting all files...' });
     try {
       await window.api.extractAll(archiveURL, destination, password || undefined);
       set({ isLoading: false, statusMessage: 'Extraction complete' });
-    } catch (err: any) {
-      set({ isLoading: false, error: err?.message || 'Extraction failed', statusMessage: 'Extraction failed' });
+    } catch (err: unknown) {
+      const message = toErrorMessage(err, 'Extraction failed');
+      set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
+      throw new Error(message);
     }
   },
 
   extractSelected: async (destination: string) => {
     const { archiveURL, selectedItems, password } = get();
-    if (!archiveURL || selectedItems.size === 0) return;
+    if (!archiveURL) throw new Error('No archive is open.');
+    if (selectedItems.size === 0) throw new Error('No items are selected.');
     set({ isLoading: true, statusMessage: 'Extracting selected files...' });
     try {
       await window.api.extractSelected(archiveURL, Array.from(selectedItems), destination, password || undefined);
       set({ isLoading: false, statusMessage: 'Extraction complete' });
-    } catch (err: any) {
-      set({ isLoading: false, error: err?.message || 'Extraction failed', statusMessage: 'Extraction failed' });
+    } catch (err: unknown) {
+      const message = toErrorMessage(err, 'Extraction failed');
+      set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
+      throw new Error(message);
     }
   },
 
@@ -404,6 +429,14 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   deleteSelected: async () => {
     const { archiveURL, selectedItems } = get();
     if (!archiveURL || selectedItems.size === 0) return;
+    const count = selectedItems.size;
+    const archiveName = archiveURL.split(/[\\/]/).pop() || archiveURL;
+    const confirmed = await get().requestConfirm({
+      title: 'Delete from archive',
+      message: `Permanently delete ${count} item${count === 1 ? '' : 's'} from "${archiveName}"? The archive is rewritten and this cannot be undone.`,
+      confirmLabel: `Delete ${count} item${count === 1 ? '' : 's'}`,
+    });
+    if (!confirmed) return;
     set({ isLoading: true, statusMessage: 'Deleting selected items...' });
     try {
       await window.api.deleteFromArchive(archiveURL, Array.from(selectedItems));
@@ -411,7 +444,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       await get().refreshArchive();
       set({ isLoading: false, statusMessage: 'Deleted selected items', selectedItems: new Set() });
     } catch (err: any) {
-      set({ isLoading: false, error: err?.message || 'Delete failed', statusMessage: 'Delete failed' });
+      set({ isLoading: false, error: toErrorMessage(err, 'Delete failed'), statusMessage: 'Delete failed' });
     }
   },
 
@@ -602,7 +635,25 @@ export const useArchive = create<ArchiveState>((set, get) => ({
         ),
       });
     } catch (err: any) {
-      set({ error: err?.message || 'Refresh failed' });
+      set({ error: toErrorMessage(err, 'Refresh failed') });
     }
+  },
+
+  setError: (error: string | null) => {
+    set({ error });
+  },
+
+  requestConfirm: (request) => {
+    // Only one confirmation at a time; a new one cancels the previous.
+    get().confirmRequest?.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      set({ confirmRequest: { ...request, resolve } });
+    });
+  },
+
+  resolveConfirm: (confirmed: boolean) => {
+    const request = get().confirmRequest;
+    set({ confirmRequest: null });
+    request?.resolve(confirmed);
   },
 }));

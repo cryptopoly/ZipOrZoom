@@ -199,6 +199,7 @@ declare global {
       estimateArchiveSize: (files: string[], level: number) => Promise<CompressionEstimateResult | null>;
       findDuplicateSources: (files: string[]) => Promise<DuplicateGroup[]>;
       deleteFromArchive: (archivePath: string, items: string[]) => Promise<void>;
+      cancelOperation: () => Promise<number>;
       computeHash: (files: string[], algorithms: string[]) => Promise<HashResult[]>;
       diffArchives: (left: string, right: string) => Promise<DiffResult>;
       getBenchmarkSystemInfo: () => Promise<BenchmarkSystemInfo>;
@@ -233,12 +234,12 @@ declare global {
       selectArchive: () => Promise<string | null>;
       showItemInFolder: (path: string) => void;
       openInTerminal: (path: string) => Promise<void>;
-      deletePath: (path: string) => Promise<void>;
       pathExists: (path: string) => Promise<boolean>;
       getPathForFile: (file: File) => string;
       getAppVersion: () => Promise<string>;
       getPlatform: () => Promise<string>;
       setAsDefaultArchiveHandler: () => Promise<DefaultArchiveHandlerResult>;
+      /** percent < 0 means indeterminate. */
       onProgress: (callback: (progress: { percent: number; message: string }) => void) => () => void;
       onUpdateProgress: (callback: (progress: { percent: number; message: string }) => void) => () => void;
       onFileOpened: (callback: (path: string) => void) => () => void;

@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { useArchive } from '../../hooks/useArchive';
+import { useArchive, toErrorMessage } from '../../hooks/useArchive';
 
 export const ExtractDialog: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
@@ -12,9 +12,11 @@ export const ExtractDialog: React.FC = () => {
   const [mode, setMode] = useState<'all' | 'selected'>(
     selectedItems.size > 0 ? 'selected' : 'all'
   );
+  // -1 = indeterminate (tool reports no percentage)
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [isExtracting, setIsExtracting] = useState(false);
 
   const handleSelectDestination = useCallback(async () => {
     const folder = await window.api.selectFolder();
@@ -28,6 +30,8 @@ export const ExtractDialog: React.FC = () => {
     }
 
     setError('');
+    setStatus('');
+    setProgress(0);
     const prefs = await window.api.getPreferences().catch(() => null);
     if (prefs?.overwriteExisting && prefs.confirmBeforeOverwrite) {
       const confirmed = window.confirm('Overwrite existing files in the extraction destination?');
@@ -40,28 +44,42 @@ export const ExtractDialog: React.FC = () => {
       setStatus(message);
     });
 
+    setIsExtracting(true);
     try {
       if (mode === 'selected' && selectedItems.size > 0) {
         await extractSelected(destination);
       } else {
         await extractAll(destination);
       }
+      setProgress(100);
       setStatus('Extraction complete!');
-    } catch (err: any) {
-      setError(err?.message || 'Extraction failed');
+    } catch (err: unknown) {
+      setProgress(0);
+      setStatus('');
+      setError(toErrorMessage(err, 'Extraction failed'));
     } finally {
+      setIsExtracting(false);
       cleanup();
     }
   }, [destination, mode, selectedItems, extractAll, extractSelected]);
 
   const close = () => setDialog('extractDialog', false);
 
+  // While extracting, Cancel stops the running tool (main kills the process tree).
+  const cancel = () => {
+    if (isExtracting) {
+      void window.api.cancelOperation();
+      return;
+    }
+    close();
+  };
+
   return (
-    <div className="dialog-overlay" onClick={close}>
+    <div className="dialog-overlay" onClick={isExtracting ? undefined : close}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-header">
           <span>Extract Archive</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+          <button className="close-btn" onClick={cancel}>{'\u2715'}</button>
         </div>
 
         <div className="dialog-body">
@@ -104,10 +122,14 @@ export const ExtractDialog: React.FC = () => {
             </div>
           </div>
 
-          {(progress > 0 || status) && (
+          {(progress !== 0 || status) && (
             <div className="form-group mt-8">
-              <div className="progress-bar">
-                <div className="progress-fill" style={{ width: `${progress}%` }} />
+              <div className="progress-bar" role="progressbar" aria-valuenow={progress >= 0 ? progress : undefined}>
+                {progress < 0 ? (
+                  <div className="progress-fill indeterminate" />
+                ) : (
+                  <div className="progress-fill" style={{ width: `${progress}%` }} />
+                )}
               </div>
               {status && (
                 <span className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
@@ -118,18 +140,18 @@ export const ExtractDialog: React.FC = () => {
           )}
 
           {error && (
-            <div style={{ color: 'var(--danger)', fontSize: 12, marginTop: 4 }}>{error}</div>
+            <div className="dialog-error" role="alert">{error}</div>
           )}
         </div>
 
         <div className="dialog-footer">
-          <button className="btn" onClick={close}>Cancel</button>
+          <button className="btn" onClick={cancel}>Cancel</button>
           <button
             className="btn btn-primary"
             onClick={handleExtract}
-            disabled={isLoading || !destination}
+            disabled={isLoading || isExtracting || !destination}
           >
-            {isLoading ? 'Extracting...' : 'Extract'}
+            {isExtracting ? 'Extracting...' : 'Extract'}
           </button>
         </div>
       </div>

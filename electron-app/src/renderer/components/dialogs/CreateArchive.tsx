@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useArchive } from '../../hooks/useArchive';
+import { useArchive, toErrorMessage } from '../../hooks/useArchive';
 import type { CompressionEstimateResult, CreateArchiveResult, DuplicateGroup } from '../../types';
 
 type CreateFormat =
@@ -366,7 +366,7 @@ export const CreateArchive: React.FC = () => {
       }
       setStatusMessage(outcomeBits.join(' and '));
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : 'Failed to create archive.');
+      setError(toErrorMessage(nextError, 'Failed to create archive.'));
     } finally {
       setIsCreating(false);
       cleanup();
@@ -375,12 +375,21 @@ export const CreateArchive: React.FC = () => {
 
   const close = () => setDialog('createDialog', false);
 
+  // While creating, Cancel stops the running tool (main kills the process tree).
+  const cancel = () => {
+    if (isCreating) {
+      void window.api.cancelOperation();
+      return;
+    }
+    close();
+  };
+
   return (
-    <div className="dialog-overlay" onClick={close}>
+    <div className="dialog-overlay" onClick={isCreating ? undefined : close}>
       <div className="dialog dialog-wide create-archive-dialog" onClick={(event) => event.stopPropagation()}>
         <div className="dialog-header">
           <span>Create Archive</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+          <button className="close-btn" onClick={cancel}>{'\u2715'}</button>
         </div>
 
         <div className="dialog-body">
@@ -825,10 +834,14 @@ export const CreateArchive: React.FC = () => {
           {isCreating && (
             <div className="form-group">
               <div className="progress-bar">
-                <div className="progress-fill" style={{ width: `${progress}%` }} />
+                {progress < 0 ? (
+                  <div className="progress-fill indeterminate" />
+                ) : (
+                  <div className="progress-fill" style={{ width: `${progress}%` }} />
+                )}
               </div>
               <span className="text-muted" style={{ fontSize: 11 }}>
-                {progress}% complete
+                {progress < 0 ? 'Working...' : `${progress}% complete`}
               </span>
             </div>
           )}
@@ -837,7 +850,7 @@ export const CreateArchive: React.FC = () => {
         </div>
 
         <div className="dialog-footer">
-          <button className="btn" onClick={close} disabled={isCreating}>Cancel</button>
+          <button className="btn" onClick={cancel}>Cancel</button>
           <button className="btn btn-primary" onClick={() => void handleCreate()} disabled={isCreating}>
             {isCreating ? `${createActionLabel}...` : createActionLabel}
           </button>

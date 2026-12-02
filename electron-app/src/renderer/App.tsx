@@ -28,6 +28,8 @@ import { RecompressionDialog } from './components/dialogs/RecompressionDialog';
 import { RepairArchiveDialog } from './components/dialogs/RepairArchiveDialog';
 import { PasswordPromptDialog } from './components/dialogs/PasswordPromptDialog';
 import { KeyboardShortcuts } from './components/dialogs/KeyboardShortcuts';
+import { ConfirmDialog } from './components/dialogs/ConfirmDialog';
+import { ErrorBanner } from './components/ErrorBanner';
 
 export const App: React.FC = () => {
   const archiveURL = useArchive((s) => s.archiveURL);
@@ -114,6 +116,10 @@ export const App: React.FC = () => {
           setDialog('historyDialog', true);
           break;
         case 'extract':
+          if (!archiveURL) {
+            setStatusMessage('Open an archive to extract it.');
+            break;
+          }
           setDialog('extractDialog', true);
           break;
         case 'testArchive':
@@ -234,6 +240,7 @@ export const App: React.FC = () => {
   return (
     <>
       <Toolbar />
+      <ErrorBanner />
       {archiveURL && <AddressBar />}
       {archiveURL ? <FileList /> : <Dashboard />}
       <StatusBar />
@@ -262,6 +269,7 @@ export const App: React.FC = () => {
       {showUpdateDialog && <UpdateAvailable />}
       {showPasswordPrompt && <PasswordPromptDialog />}
       {showKeyboardShortcuts && <KeyboardShortcuts />}
+      <ConfirmDialog />
     </>
   );
 };
