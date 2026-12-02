@@ -20,33 +20,57 @@ export interface RepairArchiveResult {
 }
 
 const dragTempDirs = new Set<string>();
+/** Temp folder of the current preview; replaced (and deleted) by the next one. */
+let viewTempDir: string | null = null;
+
+function removeDir(dir: string): void {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup failures
+  }
+}
 
 export const ArchiveWorkflowService = {
-  async extractItemForViewing(archivePath: string, itemPath: string): Promise<string> {
-    const tempDir = path.join(
-      os.tmpdir(),
-      `ziporzoom-view-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    );
+  async extractItemForViewing(archivePath: string, itemPath: string, password?: string): Promise<string> {
+    // A newer preview replaces the previous one.
+    ArchiveWorkflowService.cleanupTemporaryViews();
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ziporzoom-view-'));
+    viewTempDir = tempDir;
 
-    await ArchiveService.extract(archivePath, {
-      destination: tempDir,
-      overwriteExisting: true,
-      preservePermissions: true,
-      selectedPaths: [itemPath],
-    });
+    try {
+      await ArchiveService.extract(archivePath, {
+        destination: tempDir,
+        overwriteExisting: true,
+        preservePermissions: true,
+        password,
+        selectedPaths: [itemPath],
+      });
 
-    const normalizedItemPath = normalizeSelectedArchiveEntryPaths([itemPath])?.[0] ?? '';
-    const exactPath = path.resolve(tempDir, normalizedItemPath);
-    if (isWithinDirectory(tempDir, exactPath) && fs.existsSync(exactPath)) {
-      return exactPath;
+      const normalizedItemPath = normalizeSelectedArchiveEntryPaths([itemPath])?.[0] ?? '';
+      const exactPath = path.resolve(tempDir, normalizedItemPath);
+      if (isWithinDirectory(tempDir, exactPath) && fs.existsSync(exactPath)) {
+        return exactPath;
+      }
+
+      const fallback = findExtractedFile(tempDir, path.basename(itemPath));
+      if (fallback) {
+        return fallback;
+      }
+
+      throw new Error('Could not locate the extracted file for preview.');
+    } catch (err) {
+      ArchiveWorkflowService.cleanupTemporaryViews();
+      throw err;
     }
+  },
 
-    const fallback = findExtractedFile(tempDir, path.basename(itemPath));
-    if (fallback) {
-      return fallback;
+  /** Delete the current preview's temp folder (also called on app quit). */
+  cleanupTemporaryViews(): void {
+    if (viewTempDir) {
+      removeDir(viewTempDir);
+      viewTempDir = null;
     }
-
-    throw new Error('Could not locate the extracted file for preview.');
   },
 
   async extractItemsForDrag(
