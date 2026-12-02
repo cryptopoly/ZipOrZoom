@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive } from '../hooks/useArchive';
 import { skippedFiles, toErrorMessage } from '../utils/appError';
+import { isArchivePath, planDrop } from '../utils/archivePaths';
+import { DropOverlay } from './DropOverlay';
 import type { Preferences, WatchActivity, WatchRule } from '../types';
 import appIcon from '../assets/ziporzoom-mark.svg';
 import { ThemeToggle } from './ThemeToggle';
@@ -123,23 +125,30 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  const onDrop = async (event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const filePaths = Array.from(event.dataTransfer.files)
-      .map((file) => window.api.getPathForFile(file))
-      .filter(Boolean);
-
-    if (filePaths.length === 0) {
-      setQuickActionStatus('Error: Could not read the dropped file path.');
-      return;
-    }
-
-    if (filePaths.every(isArchivePath)) {
+  const onDropPaths = async (filePaths: string[]) => {
+    if (isProcessing) return;
+    const plan = planDrop(filePaths);
+    if (plan === 'extract') {
       await handleQuickExtract(filePaths);
       return;
     }
+    if (plan === 'compress') {
+      await handleQuickCompress(filePaths);
+      return;
+    }
 
-    await handleQuickCompress(filePaths);
+    // Archives and plain files together: ask instead of compressing everything.
+    const archives = filePaths.filter(isArchivePath);
+    const choice = await useArchive.getState().requestChoice({
+      title: 'Archives and files dropped',
+      message: `You dropped ${archives.length} archive${archives.length === 1 ? '' : 's'} and ${filePaths.length - archives.length} other item${filePaths.length - archives.length === 1 ? '' : 's'}. What should happen?`,
+      choices: [
+        { value: 'extract', label: `Extract ${archives.length} archive${archives.length === 1 ? '' : 's'}` },
+        { value: 'compress', label: `Compress all ${filePaths.length}`, primary: true },
+      ],
+    });
+    if (choice === 'extract') await handleQuickExtract(archives);
+    else if (choice === 'compress') await handleQuickCompress(filePaths);
   };
 
   return (
@@ -179,10 +188,13 @@ export const Dashboard: React.FC = () => {
           />
         </section>
 
+        <DropOverlay
+          label="Drop archives to extract or files to compress"
+          onDropPaths={(paths) => void onDropPaths(paths)}
+        />
         <section
           className={`dashboard-dropzone ${isProcessing ? 'is-busy' : ''}`}
-          onDrop={onDrop}
-          onDragOver={(event) => event.preventDefault()}
+          aria-live="polite"
         >
           {isProcessing ? (
             <div className="dashboard-drop-copy">{processingLabel}...</div>
@@ -343,35 +355,6 @@ function archiveExtensionForFormat(format: string): string {
     default:
       return format;
   }
-}
-
-function isArchivePath(filePath: string): boolean {
-  const lowercasedPath = filePath.toLowerCase();
-  const knownExtensions = [
-    '.tar.gz',
-    '.tar.bz2',
-    '.tar.xz',
-    '.tar.zst',
-    '.tar.br',
-    '.tar.lz4',
-    '.tgz',
-    '.tbz2',
-    '.tbz',
-    '.txz',
-    '.tzst',
-    '.zip',
-    '.rar',
-    '.7z',
-    '.tar',
-    '.gz',
-    '.bz2',
-    '.xz',
-    '.zst',
-    '.br',
-    '.lz4',
-  ];
-
-  return knownExtensions.some((extension) => lowercasedPath.endsWith(extension));
 }
 
 function pathsEqual(left: string, right: string): boolean {

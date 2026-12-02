@@ -30,6 +30,19 @@ export interface ConfirmRequest {
   resolve: (confirmed: boolean) => void;
 }
 
+export interface ChoiceOption {
+  value: string;
+  label: string;
+  primary?: boolean;
+}
+
+export interface ChoiceRequest {
+  title: string;
+  message: string;
+  choices: ChoiceOption[];
+  resolve: (value: string | null) => void;
+}
+
 export interface PasswordPromptState {
   path: string;
   /** Inline error, e.g. after a wrong password. */
@@ -105,6 +118,7 @@ interface ArchiveState {
   showKeyboardShortcuts: boolean;
   createDialogDraft: CreateDialogDraft | null;
   confirmRequest: ConfirmRequest | null;
+  choiceRequest: ChoiceRequest | null;
 
   // Actions
   openArchive: (path: string, password?: string) => Promise<void>;
@@ -150,6 +164,9 @@ interface ArchiveState {
   setError: (error: string | null) => void;
   requestConfirm: (request: Omit<ConfirmRequest, 'resolve'>) => Promise<boolean>;
   resolveConfirm: (confirmed: boolean) => void;
+  /** Ask the user to pick one of several actions; resolves null on cancel. */
+  requestChoice: (request: Omit<ChoiceRequest, 'resolve'>) => Promise<string | null>;
+  resolveChoice: (value: string | null) => void;
 }
 
 async function runExtraction(
@@ -246,6 +263,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   showKeyboardShortcuts: false,
   createDialogDraft: null,
   confirmRequest: null,
+  choiceRequest: null,
 
   // Actions
   openArchive: async (path: string, password?: string) => {
@@ -698,5 +716,18 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     const request = get().confirmRequest;
     set({ confirmRequest: null });
     request?.resolve(confirmed);
+  },
+
+  requestChoice: (request) => {
+    get().choiceRequest?.resolve(null);
+    return new Promise<string | null>((resolve) => {
+      set({ choiceRequest: { ...request, resolve } });
+    });
+  },
+
+  resolveChoice: (value: string | null) => {
+    const request = get().choiceRequest;
+    set({ choiceRequest: null });
+    request?.resolve(value);
   },
 }));

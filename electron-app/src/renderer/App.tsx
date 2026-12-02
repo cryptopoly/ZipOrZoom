@@ -28,7 +28,9 @@ import { RecompressionDialog } from './components/dialogs/RecompressionDialog';
 import { RepairArchiveDialog } from './components/dialogs/RepairArchiveDialog';
 import { PasswordPromptDialog } from './components/dialogs/PasswordPromptDialog';
 import { KeyboardShortcuts } from './components/dialogs/KeyboardShortcuts';
-import { ConfirmDialog } from './components/dialogs/ConfirmDialog';
+import { ChoiceDialog, ConfirmDialog } from './components/dialogs/ConfirmDialog';
+import { DropOverlay } from './components/DropOverlay';
+import { isArchivePath } from './utils/archivePaths';
 import { ErrorBanner } from './components/ErrorBanner';
 
 export const App: React.FC = () => {
@@ -72,6 +74,33 @@ export const App: React.FC = () => {
   const showPasswordPrompt = useArchive((s) => s.passwordPrompt !== null);
   const showKeyboardShortcuts = useArchive((s) => s.showKeyboardShortcuts);
 
+  // Files dropped while an archive is open: offer to add them, never add silently.
+  const handleDropOnArchive = async (paths: string[]) => {
+    if (!archiveURL || !archiveInfo) return;
+    const name = archiveURL.split(/[\\/]/).pop() || archiveURL;
+    const count = paths.length;
+    const single = count === 1 ? `"${paths[0].split(/[\\/]/).pop()}"` : `${count} items`;
+    const canOpen = count === 1 && isArchivePath(paths[0]);
+    const choice = await useArchive.getState().requestChoice({
+      title: 'Dropped files',
+      message: canOpen
+        ? `Add ${single} to "${name}", or open it as an archive?`
+        : `Add ${single} to "${name}"? You can review the options before anything changes.`,
+      choices: [
+        ...(canOpen ? [{ value: 'open', label: 'Open Archive' }] : []),
+        { value: 'add', label: `Add to ${name}`, primary: true },
+      ],
+    });
+    if (choice === 'open') {
+      void openArchive(paths[0]);
+    } else if (choice === 'add') {
+      openCreateDialogWithDraft({
+        ...currentArchiveDraft(archiveInfo.path, archiveInfo.format),
+        files: paths,
+      });
+    }
+  };
+
   useEffect(() => {
     window.api.getPreferences().then(loadPreferencesSnapshot).catch(() => {});
   }, [loadPreferencesSnapshot]);
@@ -102,14 +131,7 @@ export const App: React.FC = () => {
           break;
         case 'addToCurrentArchive':
           if (archiveURL && archiveInfo) {
-            openCreateDialogWithDraft({
-              archiveName: archiveInfo.path.split(/[\\/]/).pop()?.replace(/\.[^.]+(\.[^.]+)?$/, '') || '',
-              destination: archiveInfo.path.replace(/[\\/][^\\/]+$/, ''),
-              format: archiveInfo.format.toLowerCase() === '7z'
-                ? '7z'
-                : archiveInfo.format.toLowerCase(),
-              updateMode: 'update',
-            });
+            openCreateDialogWithDraft(currentArchiveDraft(archiveInfo.path, archiveInfo.format));
           } else {
             openCreateDialogWithDraft();
           }
@@ -284,9 +306,26 @@ export const App: React.FC = () => {
       {showPasswordPrompt && <PasswordPromptDialog />}
       {showKeyboardShortcuts && <KeyboardShortcuts />}
       <ConfirmDialog />
+      <ChoiceDialog />
+      {archiveURL && (
+        <DropOverlay
+          label={`Drop to add to ${archiveURL.split(/[\\/]/).pop()}`}
+          onDropPaths={(paths) => void handleDropOnArchive(paths)}
+        />
+      )}
     </>
   );
 };
+
+/** Create-dialog draft that updates the open archive in place. */
+function currentArchiveDraft(archivePath: string, format: string): CreateDialogDraft {
+  return {
+    archiveName: archivePath.split(/[\\/]/).pop()?.replace(/\.[^.]+(\.[^.]+)?$/, '') || '',
+    destination: archivePath.replace(/[\\/][^\\/]+$/, ''),
+    format: format.toLowerCase() === '7z' ? '7z' : format.toLowerCase(),
+    updateMode: 'update',
+  };
+}
 
 function toFinderCreateDraft(payload: unknown): CreateDialogDraft | undefined {
   if (!payload || typeof payload !== 'object') return undefined;

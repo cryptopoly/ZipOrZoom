@@ -2060,6 +2060,39 @@ tr.selected td {
   }
 }
 
+/* Window-wide drop target */
+.drop-overlay {
+  position: fixed;
+  inset: 6px;
+  z-index: 1500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.12);
+  pointer-events: none;
+}
+
+.drop-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 24px;
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  box-shadow: 0 8px 32px var(--shadow);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.drop-overlay-icon {
+  font-size: 28px;
+  color: var(--accent);
+}
+
 /* Error banner (below toolbar) */
 .error-banner {
   display: flex;

@@ -31,3 +31,34 @@ export const ConfirmDialog: React.FC = () => {
     </Dialog>
   );
 };
+
+/** Several-way choice driven by useArchive.requestChoice(). */
+export const ChoiceDialog: React.FC = () => {
+  const request = useArchive((s) => s.choiceRequest);
+  const resolveChoice = useArchive((s) => s.resolveChoice);
+
+  if (!request) return null;
+
+  const cancel = () => resolveChoice(null);
+
+  return (
+    <Dialog title={request.title} onClose={cancel} describedBy="choice-dialog-message" closeLabel="Cancel">
+      <div className="dialog-body">
+        <p id="choice-dialog-message" style={{ margin: 0 }}>{request.message}</p>
+      </div>
+      <div className="dialog-footer">
+        <button className="btn" onClick={cancel}>Cancel</button>
+        {request.choices.map((choice) => (
+          <button
+            key={choice.value}
+            className={`btn${choice.primary ? ' btn-primary' : ''}`}
+            onClick={() => resolveChoice(choice.value)}
+            autoFocus={choice.primary}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+    </Dialog>
+  );
+};

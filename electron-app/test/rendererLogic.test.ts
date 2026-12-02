@@ -13,6 +13,7 @@ import {
 } from '../src/renderer/utils/listing';
 import { formatShortcut, formatSize, sizeBaseFor } from '../src/renderer/utils/format';
 import { toolbarFit, TOOLBAR_BUTTON_WIDTH, TOOLBAR_DIVIDER_WIDTH } from '../src/renderer/utils/toolbarFit';
+import { isArchivePath, planDrop } from '../src/renderer/utils/archivePaths';
 
 function item(path: string, extra: Partial<ListItem> = {}): ListItem {
   const isDirectory = path.endsWith('/');
@@ -109,6 +110,13 @@ test('shortcut hints use platform glyphs', () => {
   assert.equal(formatShortcut('CmdOrCtrl+O', false), 'Ctrl+O');
   assert.equal(formatShortcut('Shift+CmdOrCtrl+/', false), 'Ctrl+Shift+/');
   assert.equal(formatShortcut('Alt+CmdOrCtrl+E', true), '⌥⌘E');
+});
+
+test('drops: archives extract, files compress, a mix asks', () => {
+  assert.equal(planDrop(['/a/x.zip', '/a/y.tar.gz']), 'extract');
+  assert.equal(planDrop(['/a/notes.txt', '/a/dir']), 'compress');
+  assert.equal(planDrop(['/a/x.ZIP', '/a/notes.txt']), 'ask');
+  assert.equal(isArchivePath('/a/photo.zip.png'), false);
 });
 
 test('toolbar drops low-priority buttons first and keeps room for More', () => {
