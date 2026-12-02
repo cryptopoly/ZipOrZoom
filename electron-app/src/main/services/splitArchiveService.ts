@@ -1,5 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { pipeline } from 'stream/promises';
+
+/** Volumes are named `<archive>.part001`, `<archive>.part002`, ... */
+const PART_PATTERN = /^(.*)\.part(\d{3})$/;
+const MAX_PARTS = 999;
 
 export const SplitArchiveService = {
   async split(archivePath: string, chunkSizeBytes: number): Promise<string[]> {
@@ -10,6 +15,9 @@ export const SplitArchiveService = {
     const stats = fs.statSync(archivePath);
     if (!stats.isFile()) {
       throw new Error('Only files can be split into volumes.');
+    }
+    if (Math.ceil(stats.size / chunkSizeBytes) > MAX_PARTS) {
+      throw new Error(`Split size is too small: more than ${MAX_PARTS} parts would be needed.`);
     }
 
     removeExistingParts(archivePath);
@@ -49,34 +57,83 @@ export const SplitArchiveService = {
 
     return parts;
   },
+
+  /** `/dir/a.zip` for `/dir/a.zip.part001`, or null when not a split volume. */
+  splitVolumeBase(partPath: string): string | null {
+    const match = PART_PATTERN.exec(path.basename(partPath));
+    return match ? path.join(path.dirname(partPath), match[1]) : null;
+  },
+
+  /**
+   * Concatenate every volume of the set that `partPath` belongs to into
+   * `outputPath` (default: the original name next to the parts). Refuses
+   * gaps in the numbering and never overwrites an existing file.
+   */
+  async join(partPath: string, outputPath?: string): Promise<string> {
+    const base = SplitArchiveService.splitVolumeBase(partPath);
+    if (!base) {
+      throw new Error(`${path.basename(partPath)} is not a split volume (expected a .part001-style name).`);
+    }
+
+    const parts = listParts(base);
+    if (parts.length === 0 || parts[0].index !== 1) {
+      throw new Error(`Split volume ${path.basename(base)}.part001 is missing.`);
+    }
+    for (let i = 0; i < parts.length; i += 1) {
+      if (parts[i].index !== i + 1) {
+        throw new Error(`Split volume ${path.basename(buildPartPath(base, i))} is missing.`);
+      }
+    }
+
+    const target = outputPath ?? base;
+    if (fs.existsSync(target)) {
+      throw new Error(`${target} already exists. Move it away or choose another output path.`);
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+
+    try {
+      // 'wx' fails instead of overwriting a file that appeared meanwhile.
+      const out = fs.createWriteStream(target, { flags: 'wx' });
+      await new Promise<void>((resolve, reject) => {
+        out.once('open', () => resolve());
+        out.once('error', reject);
+      });
+      for (const part of parts) {
+        await pipeline(fs.createReadStream(part.path), out, { end: false });
+      }
+      await new Promise<void>((resolve, reject) => {
+        out.end(() => resolve());
+        out.once('error', reject);
+      });
+    } catch (err) {
+      fs.rmSync(target, { force: true });
+      throw err;
+    }
+
+    return target;
+  },
 };
 
-function removeExistingParts(archivePath: string): void {
-  const directory = path.dirname(archivePath);
-  const prefix = `${path.basename(archivePath)}.part`;
-
+function listParts(base: string): Array<{ index: number; path: string }> {
+  const directory = path.dirname(base);
+  const baseName = path.basename(base);
+  const parts: Array<{ index: number; path: string }> = [];
   for (const entry of fs.readdirSync(directory)) {
-    if (entry.startsWith(prefix)) {
-      fs.rmSync(path.join(directory, entry), { force: true });
+    const match = PART_PATTERN.exec(entry);
+    if (match && match[1] === baseName) {
+      parts.push({ index: Number(match[2]), path: path.join(directory, entry) });
     }
+  }
+  return parts.sort((a, b) => a.index - b.index);
+}
+
+/** Delete only our own volumes (`<name>.partNNN`) left over from an earlier split. */
+function removeExistingParts(archivePath: string): void {
+  for (const part of listParts(archivePath)) {
+    fs.rmSync(part.path, { force: true });
   }
 }
 
 function buildPartPath(archivePath: string, index: number): string {
-  const directory = path.dirname(archivePath);
-  const baseName = path.basename(archivePath);
-  return path.join(directory, `${baseName}.part${partSuffix(index)}`);
-}
-
-function partSuffix(index: number): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz';
-  let value = index;
-  let suffix = '';
-
-  do {
-    suffix = alphabet[value % 26] + suffix;
-    value = Math.floor(value / 26);
-  } while (value > 0);
-
-  return suffix.length >= 2 ? suffix : suffix.padStart(2, 'a');
+  return `${archivePath}.part${String(index + 1).padStart(3, '0')}`;
 }
