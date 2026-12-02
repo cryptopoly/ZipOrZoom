@@ -13,6 +13,10 @@ function getZipPath(): string | null {
   return process.platform === 'win32' ? findTool('zip') : '/usr/bin/zip';
 }
 
+function getSevenZipEncryptionPath(): string | null {
+  return findTool('7zz') ?? findTool('7z') ?? findTool('7z.exe');
+}
+
 function getSevenZipFallbackPath(): string | null {
   return process.platform === 'win32' ? (findTool('7z') ?? findTool('7z.exe')) : null;
 }
@@ -87,6 +91,11 @@ export const ZipHandler = {
   // ──────────────────────────────────────────────────────────
 
   async extract(archivePath: string, options: ExtractOptions): Promise<void> {
+    // unzip cannot decrypt AES; 7-Zip handles both AES and ZipCrypto
+    if (options.password && getSevenZipEncryptionPath()) {
+      return SevenZipHandler.extract(archivePath, options);
+    }
+
     const unzipPath = getUnzipPath();
     if (!unzipPath) {
       if (getSevenZipFallbackPath()) {
@@ -125,6 +134,29 @@ export const ZipHandler = {
     options: CreateArchiveOptions
   ): Promise<void> {
     const zipPath = getZipPath();
+
+    // Encrypted ZIP is always AES-256 via 7-Zip; never fall back to ZipCrypto.
+    if (options.password) {
+      const sevenZipPath = getSevenZipEncryptionPath();
+      if (!sevenZipPath) {
+        throw new Error(
+          'Password-protected ZIP needs 7-Zip for AES-256 encryption. Install 7-Zip (brew install 7zip) or choose the 7z format.'
+        );
+      }
+      if (options.archiveComment && !zipPath) {
+        throw new Error('ZIP archive comments require the zip/unzip tools on this platform.');
+      }
+      await createWithSevenZip(outputPath, sources, { ...options, archiveComment: undefined }, sevenZipPath);
+      if (options.archiveComment && zipPath) {
+        const stdinData = Buffer.from(options.archiveComment + '\n', 'utf-8');
+        const result = await run(zipPath, ['-z', safePathOperand(outputPath)], { stdinData });
+        if (!result.succeeded) {
+          throw new Error(formatProcessFailure('Adding archive comment failed', result));
+        }
+      }
+      return;
+    }
+
     if (!zipPath) {
       const sevenZipFallbackPath = getSevenZipFallbackPath();
       if (sevenZipFallbackPath) {
@@ -136,9 +168,6 @@ export const ZipHandler = {
     const args: string[] = ['-r'];
     args.push(`-${options.compressionLevel}`);
 
-    if (options.password) {
-      args.push('--password', options.password);
-    }
     if (options.storeSymlinks) {
       args.push('-y');
     }
@@ -184,6 +213,10 @@ export const ZipHandler = {
   // ──────────────────────────────────────────────────────────
 
   async test(archivePath: string, password?: string): Promise<{ success: boolean; output: string }> {
+    if (password && getSevenZipEncryptionPath()) {
+      return SevenZipHandler.test(archivePath, password);
+    }
+
     const unzipPath = getUnzipPath();
     if (!unzipPath) {
       if (getSevenZipFallbackPath()) {
@@ -261,6 +294,9 @@ async function createWithSevenZip(
   if (options.password) {
     args.push(`-p${options.password}`);
     args.push('-mem=AES256');
+  }
+  if (options.storeSymlinks) {
+    args.push('-snl');
   }
 
   args.push('--', outputPath);
