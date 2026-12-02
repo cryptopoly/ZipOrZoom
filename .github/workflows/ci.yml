@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: electron-app
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: electron-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch bundled 7-Zip (pinned, SHA-256 verified)
+        run: node scripts/fetch-7zip.cjs
+
+      # Tests skip cleanly when a tool is missing; these are the cheap ones.
+      # rar/unrar are not installed (non-free), so their tests skip.
+      - name: Install archive tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q zip unzip xz-utils zstd lz4 brotli
+
+      - name: Install archive tools (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install zstd lz4 brotli
+
+      - name: Type-check main process
+        run: npx tsc -p tsconfig.main.json --noEmit
+
+      - name: Type-check renderer
+        run: npx tsc -p tsconfig.json --noEmit
+
+      - name: Build renderer
+        run: npx vite build
+
+      - name: Unit and integration tests
+        run: npm test
+
+      - name: IPC tests
+        run: npm run test:ipc
+
+      - name: Swift tests
+        if: runner.os == 'macOS'
+        working-directory: .
+        run: swift test
+
+      - name: Build Finder and Quick Look extensions (ad-hoc signed)
+        if: runner.os == 'macOS'
+        run: npm run build:mac-extensions
