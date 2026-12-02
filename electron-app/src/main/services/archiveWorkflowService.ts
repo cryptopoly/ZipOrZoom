@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ArchiveService } from './archiveService';
-import { findTool, run } from './processRunner';
+import { findSevenZip, findTool, run } from './processRunner';
 import { FORMAT_EXTENSIONS, detectFormat, type ArchiveFormat } from './types';
 import { ZipHandler } from './zipHandler';
 import { RarHandler } from './rarHandler';
@@ -231,7 +231,7 @@ export const ArchiveWorkflowService = {
       zip: toolEntry(findTool('zip')),
       unzip: toolEntry(findTool('unzip')),
       tar: toolEntry(findTool('tar')),
-      sevenZip: toolEntry(findTool('7zz') ?? findTool('7z')),
+      sevenZip: toolEntry(findSevenZip()),
       rar: toolEntry(findTool('rar')),
       unrar: toolEntry(findTool('unrar')),
       zstd: toolEntry(findTool('zstd')),
@@ -279,7 +279,7 @@ function getZipToolPath(): string | null {
 }
 
 function getSevenZipPath(): string | null {
-  return findTool('7zz') ?? findTool('7z') ?? findTool('7z.exe');
+  return findSevenZip();
 }
 
 function buildRecompressedPath(sourcePath: string, format: ArchiveFormat): string {

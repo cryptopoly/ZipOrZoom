@@ -256,9 +256,21 @@ export async function runRaw(
   });
 }
 
+/** True when `file` is an existing file we may execute. */
+function isExecutableFile(file: string): boolean {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Find a CLI tool in common system paths.
- * Returns the full path if found, null otherwise.
+ * Returns an absolute path if found, null otherwise. Never returns a
+ * cwd-relative name, so a planted `7z.exe` in the working directory is ignored.
  */
 export function findTool(name: string): string | null {
   const platform = process.platform;
@@ -281,21 +293,17 @@ export function findTool(name: string): string | null {
     const programFiles = process.env['ProgramFiles'] ?? 'C:\\Program Files';
     const programFilesX86 = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)';
     const localAppData = process.env['LOCALAPPDATA'] ?? '';
+    const exeName = name.toLowerCase().endsWith('.exe') ? name : `${name}.exe`;
 
     searchPaths = [
-      path.join(programFiles, '7-Zip', `${name}.exe`),
-      path.join(programFilesX86, '7-Zip', `${name}.exe`),
-      path.join(programFiles, 'WinRAR', `${name}.exe`),
-      path.join(programFilesX86, 'WinRAR', `${name}.exe`),
+      path.join(programFiles, '7-Zip', exeName),
+      path.join(programFilesX86, '7-Zip', exeName),
+      path.join(programFiles, 'WinRAR', exeName),
+      path.join(programFilesX86, 'WinRAR', exeName),
     ];
 
     if (localAppData) {
-      searchPaths.push(path.join(localAppData, '7-Zip', `${name}.exe`));
-    }
-
-    // Also check name.exe directly for PATH lookup
-    if (!name.endsWith('.exe')) {
-      searchPaths.push(`${name}.exe`);
+      searchPaths.push(path.join(localAppData, '7-Zip', exeName));
     }
   } else {
     searchPaths = [
@@ -305,6 +313,7 @@ export function findTool(name: string): string | null {
   }
 
   for (const fullPath of searchPaths) {
+    if (!path.isAbsolute(fullPath)) continue;
     try {
       fs.accessSync(fullPath, fs.constants.X_OK);
       return fullPath;
@@ -317,18 +326,82 @@ export function findTool(name: string): string | null {
 }
 
 /**
+ * Directories that may hold the bundled 7-Zip, in priority order:
+ * `<resources>/7zip` in packaged builds, then `vendor/7zip/<platform>-<arch>`
+ * (filled by scripts/fetch-7zip.cjs) when running from the source tree.
+ */
+export function bundledSevenZipDirs(): string[] {
+  const dirs: string[] = [];
+  const resourcesPath = (process as { resourcesPath?: string }).resourcesPath;
+  if (resourcesPath) {
+    dirs.push(path.join(resourcesPath, '7zip'));
+  }
+  if (!__dirname.includes('app.asar')) {
+    const target = `${process.platform}-${process.arch}`;
+    // dist/main/services (app build) and .test-dist/src/main/services (tests).
+    dirs.push(path.resolve(__dirname, '..', '..', '..', 'vendor', '7zip', target));
+    dirs.push(path.resolve(__dirname, '..', '..', '..', '..', 'vendor', '7zip', target));
+  }
+  return dirs;
+}
+
+export interface SevenZipResolveOptions {
+  bundledDirs: string[];
+  bundledName: string;
+  systemNames: string[];
+  findSystemTool: (name: string) => string | null;
+}
+
+/** Bundled 7-Zip first, then system copies. Only absolute paths are returned. */
+export function resolveSevenZip(options: SevenZipResolveOptions): string | null {
+  for (const dir of options.bundledDirs) {
+    if (!path.isAbsolute(dir)) continue;
+    const candidate = path.join(dir, options.bundledName);
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  for (const name of options.systemNames) {
+    const found = options.findSystemTool(name);
+    if (found && path.isAbsolute(found)) return found;
+  }
+  return null;
+}
+
+/** Absolute path of the 7-Zip console binary to use, or null when none exists. */
+export function findSevenZip(): string | null {
+  const windows = process.platform === 'win32';
+  return resolveSevenZip({
+    bundledDirs: bundledSevenZipDirs(),
+    bundledName: windows ? '7z.exe' : '7zz',
+    systemNames: windows ? ['7z'] : ['7zz', '7z'],
+    findSystemTool: findTool,
+  });
+}
+
+/**
  * Use the system `which` (Unix) or `where` (Windows) command to find a tool on PATH.
+ * On Windows `$PATH:` stops `where` from searching the current directory, and
+ * any relative or current-directory result is dropped.
  */
 export async function which(name: string): Promise<string | null> {
-  const cmd = process.platform === 'win32' ? 'where' : 'which';
+  const windows = process.platform === 'win32';
+  // Absolute `where.exe`: a bare name would be searched in the current directory first.
+  const cmd = windows
+    ? path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'where.exe')
+    : 'which';
+  const query = windows ? `$PATH:${name}` : name;
   return new Promise((resolve) => {
-    execFile(cmd, [name], (error, stdout) => {
+    execFile(cmd, [query], (error, stdout) => {
       if (error || !stdout.trim()) {
         resolve(null);
-      } else {
-        // `where` on Windows can return multiple lines; take the first
-        resolve(stdout.trim().split('\n')[0].trim());
+        return;
       }
+      // `where` on Windows can return multiple lines; take the first safe one.
+      const cwd = path.resolve(process.cwd());
+      const match = stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => line && path.isAbsolute(line) && path.resolve(path.dirname(line)) !== cwd);
+      resolve(match ?? null);
     });
   });
 }

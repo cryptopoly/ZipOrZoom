@@ -1,4 +1,4 @@
-import { findTool, run } from './processRunner';
+import { findSevenZip, findTool, run } from './processRunner';
 
 type ToolInstallKey = 'sevenZip' | 'rar' | 'unrar' | 'zstd' | 'brotli' | 'lz4';
 
@@ -62,7 +62,10 @@ export const ToolInstallService = {
       throw new Error(`Automatic installation is not available for "${name}".`);
     }
 
-    if (definition.probe.some((tool) => !!findTool(tool))) {
+    const installed = name === 'sevenZip'
+      ? !!findSevenZip()
+      : definition.probe.some((tool) => !!findTool(tool));
+    if (installed) {
       return `${definition.label} is already installed.`;
     }
 
