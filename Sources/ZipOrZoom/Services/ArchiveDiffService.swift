@@ -31,8 +31,9 @@ enum ArchiveDiffService {
         let lItems = try await leftItems
         let rItems = try await rightItems
 
-        let leftMap  = Dictionary(uniqueKeysWithValues: lItems.map { ($0.path, $0) })
-        let rightMap = Dictionary(uniqueKeysWithValues: rItems.map { ($0.path, $0) })
+        // Crafted archives can repeat an entry name; keep the first, never trap.
+        let leftMap  = Dictionary(lItems.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        let rightMap = Dictionary(rItems.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
 
         let leftPaths  = Set(leftMap.keys)
         let rightPaths = Set(rightMap.keys)
