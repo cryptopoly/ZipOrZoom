@@ -209,8 +209,7 @@ enum ZipHandler {
         args.append(archiveURL.path)
         args.append("--")
 
-        let parentDir = sources[0].deletingLastPathComponent()
-        let sourceNames = sources.map { $0.lastPathComponent }
+        let (parentDir, sourceNames) = SourcePaths.relativeToCommonParent(sources)
         args += sourceNames
 
         if hasComment, let comment = options.archiveComment {
@@ -255,8 +254,8 @@ enum ZipHandler {
         if options.storeSymlinks { args.append("-snl") }
         args += ["--", archiveURL.path]
 
-        let parentDir = sources[0].deletingLastPathComponent()
-        args += sources.map { $0.lastPathComponent }
+        let (parentDir, sourceNames) = SourcePaths.relativeToCommonParent(sources)
+        args += sourceNames
 
         let result = try await ProcessRunner.run(executableURL: sevenZip, arguments: args, currentDirectoryURL: parentDir)
         guard result.succeeded else {

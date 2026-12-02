@@ -195,8 +195,7 @@ enum SevenZipHandler {
         args += ["--", archiveURL.path]
 
         // Add source files
-        let parentDir = sources[0].deletingLastPathComponent()
-        let sourceNames = sources.map { $0.lastPathComponent }
+        let (parentDir, sourceNames) = SourcePaths.relativeToCommonParent(sources)
         args += sourceNames
 
         let result = try await ProcessRunner.run(

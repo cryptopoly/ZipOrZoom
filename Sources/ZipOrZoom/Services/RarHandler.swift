@@ -110,11 +110,10 @@ enum RarHandler {
         // Overwrite existing
         args.append("-o+")
 
-        args.append(archiveURL.path)
+        args += ["--", archiveURL.path]
 
-        // Add sources relative to their parent
-        let parentDir = sources[0].deletingLastPathComponent()
-        let sourceNames = sources.map { $0.lastPathComponent }
+        // Add sources relative to their common parent
+        let (parentDir, sourceNames) = SourcePaths.relativeToCommonParent(sources)
         args += sourceNames
 
         let result = try await ProcessRunner.run(
@@ -326,7 +325,7 @@ enum RarHandler {
         case .bsdtar:
             var args = ["-x", "-f", archiveURL.path, "-C", options.destinationURL.path]
             if let selected = options.selectedPaths {
-                args += selected
+                args += ["--"] + selected
             }
             let result = try await ProcessRunner.run(executableURL: tool.url, arguments: args)
             if !result.succeeded {
@@ -347,7 +346,7 @@ enum RarHandler {
         var args = ["x"]
         if options.overwriteExisting { args.append("-o+") }
         if let pw = options.password { args.append("-p\(pw)") }
-        args.append(archiveURL.path)
+        args += ["--", archiveURL.path]
         if let selected = options.selectedPaths {
             args += selected
         }
