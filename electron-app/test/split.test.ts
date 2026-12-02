@@ -81,7 +81,8 @@ test('join rejects a path that is not a .partNNN volume', async () => {
 });
 
 test('splitVolumeBase recognises .partNNN names only', () => {
-  assert.equal(SplitArchiveService.splitVolumeBase('/x/a.zip.part001'), '/x/a.zip');
-  assert.equal(SplitArchiveService.splitVolumeBase('/x/a.zip.part1'), null);
-  assert.equal(SplitArchiveService.splitVolumeBase('/x/a.zip'), null);
+  const dir = path.resolve('/x');
+  assert.equal(SplitArchiveService.splitVolumeBase(path.join(dir, 'a.zip.part001')), path.join(dir, 'a.zip'));
+  assert.equal(SplitArchiveService.splitVolumeBase(path.join(dir, 'a.zip.part1')), null);
+  assert.equal(SplitArchiveService.splitVolumeBase(path.join(dir, 'a.zip')), null);
 });

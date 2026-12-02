@@ -25,6 +25,14 @@ export function systemTar(): string {
     : '/usr/bin/tar';
 }
 
+/**
+ * Windows tar.exe (bsdtar) exits with an access violation when it archives
+ * files with non-ASCII names, so tar creation with such names cannot pass there.
+ */
+export const windowsTarUnicode: string | false = process.platform === 'win32'
+  ? 'skipped: Windows tar.exe crashes archiving non-ASCII file names'
+  : false;
+
 /** node:test `skip` value: false when every tool exists, otherwise a clear message. */
 export function needs(...names: string[]): string | false {
   const missing = names.filter((name) => !tool(name));

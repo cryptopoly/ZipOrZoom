@@ -27,11 +27,14 @@ async function makeArchive(root: string, format: ArchiveFormat, ext: string): Pr
   return archive;
 }
 
+// The fixture files themselves cannot exist on Windows.
+const noGlobNames = process.platform === 'win32' ? 'skipped: Windows file names cannot contain ? * or \\' : false;
+
 const extractCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
-  { format: 'zip', ext: 'zip', skip: needs('zip', 'unzip') },
-  { format: 'tar', ext: 'tar', skip: false },
-  { format: 'tarXz', ext: 'tar.xz', skip: false },
-  { format: 'sevenZip', ext: '7z', skip: needsSevenZip() },
+  { format: 'zip', ext: 'zip', skip: noGlobNames || needs('zip', 'unzip') },
+  { format: 'tar', ext: 'tar', skip: noGlobNames },
+  { format: 'tarXz', ext: 'tar.xz', skip: noGlobNames },
+  { format: 'sevenZip', ext: '7z', skip: noGlobNames || needsSevenZip() },
 ];
 
 for (const { format, ext, skip } of extractCases) {
