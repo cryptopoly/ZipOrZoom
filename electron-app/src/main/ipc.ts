@@ -23,6 +23,7 @@ import { findTool, runWithOperation } from './services/processRunner';
 import { isLaunchablePath, isTrustedAppUrl, type AppUrlConfig } from './security';
 import { registerUpdateHandlers } from './updateSupport';
 import { serializeIpcError } from './ipcErrors';
+import { applyThemePreference } from './theme';
 import {
   detectFormat,
   FORMAT_DISPLAY_NAMES,
@@ -332,7 +333,9 @@ export function registerIpcHandlers(appUrls: AppUrlConfig): void {
   });
 
   handle('preferences:save', (_event, prefs: Record<string, unknown>) => {
-    return PreferencesStore.save(prefs);
+    const saved = PreferencesStore.save(prefs);
+    if ('theme' in prefs) applyThemePreference(saved.theme);
+    return saved;
   });
 
   // ──────────────────────────────────────────────────────────

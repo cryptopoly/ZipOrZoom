@@ -14,7 +14,7 @@ const defaultPrefs: PreferencesType = {
   preservePermissions: true,
   openAfterExtract: true,
   autoCheckUpdates: true,
-  theme: 'dark',
+  theme: 'system',
 };
 
 export const Preferences: React.FC = () => {
@@ -57,7 +57,7 @@ export const Preferences: React.FC = () => {
     setTimeout(() => setSaved(false), 2000);
   }, [loadPreferencesSnapshot, prefs]);
 
-  const handleThemeChange = useCallback((theme: 'dark' | 'light') => {
+  const handleThemeChange = useCallback((theme: 'system' | 'dark' | 'light') => {
     setPrefs((prev) => ({ ...prev, theme }));
     void applyTheme(theme);
   }, [applyTheme]);
@@ -106,22 +106,22 @@ export const Preferences: React.FC = () => {
               <div className="form-group">
                 <span className="form-label" id="preferences-theme">Theme</span>
                 <div role="group" aria-labelledby="preferences-theme" className="theme-choice-row">
-                  <button
-                    type="button"
-                    className={`theme-choice${prefs.theme === 'light' ? ' is-active' : ''}`}
-                    onClick={() => handleThemeChange('light')}
-                  >
-                    <span className="theme-choice-swatch theme-choice-swatch-light" aria-hidden="true" />
-                    <span>Light</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`theme-choice${prefs.theme === 'dark' ? ' is-active' : ''}`}
-                    onClick={() => handleThemeChange('dark')}
-                  >
-                    <span className="theme-choice-swatch theme-choice-swatch-dark" aria-hidden="true" />
-                    <span>Dark</span>
-                  </button>
+                  {([
+                    { value: 'system', label: 'System' },
+                    { value: 'light', label: 'Light' },
+                    { value: 'dark', label: 'Dark' },
+                  ] as const).map((choice) => (
+                    <button
+                      key={choice.value}
+                      type="button"
+                      className={`theme-choice${prefs.theme === choice.value ? ' is-active' : ''}`}
+                      aria-pressed={prefs.theme === choice.value}
+                      onClick={() => handleThemeChange(choice.value)}
+                    >
+                      <span className={`theme-choice-swatch theme-choice-swatch-${choice.value}`} aria-hidden="true" />
+                      <span>{choice.label}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
             </fieldset>

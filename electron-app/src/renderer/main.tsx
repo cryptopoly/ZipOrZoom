@@ -3,14 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles/global.css';
 
-try {
-  const saved = localStorage.getItem('ziporzoom-theme');
-  if (saved === 'light' || saved === 'dark') {
-    document.documentElement.setAttribute('data-theme', saved);
-  }
-} catch {
-  // localStorage unavailable — proceed with default theme
-}
+import { applyTheme, savedTheme } from './utils/theme';
+
+// Apply the last theme before React renders, to avoid a flash.
+applyTheme(savedTheme());
 
 // Browser-only fallback when the Electron preload bridge is absent (e.g. `vite` dev preview).
 // In packaged builds this branch is never taken because preload installs window.api.
@@ -25,17 +21,16 @@ if (typeof window !== 'undefined' && !(window as any).api) {
       if (prop === 'getPreferences') {
         return async () => {
           try {
-            const saved = localStorage.getItem('ziporzoom-theme');
-            return { theme: saved === 'light' ? 'light' : 'dark' };
+            return { theme: localStorage.getItem('ziporzoom-theme') ?? 'system' };
           } catch {
-            return { theme: 'dark' };
+            return { theme: 'system' };
           }
         };
       }
       if (prop === 'savePreferences') {
         return async (prefs: { theme?: string }) => {
           try {
-            if (prefs?.theme === 'light' || prefs?.theme === 'dark') {
+            if (prefs?.theme === 'light' || prefs?.theme === 'dark' || prefs?.theme === 'system') {
               localStorage.setItem('ziporzoom-theme', prefs.theme);
             }
           } catch {

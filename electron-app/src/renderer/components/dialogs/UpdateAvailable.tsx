@@ -69,7 +69,7 @@ export const UpdateAvailable: React.FC = () => {
         ) : status.state === 'error' ? (
           <div style={{ textAlign: 'center', padding: 24 }}>
             <div style={{ fontSize: 24, marginBottom: 8 }}>{'⚠️'}</div>
-            <div style={{ color: 'var(--error)', fontSize: 13 }}>{status.message}</div>
+            <div style={{ color: 'var(--danger)', fontSize: 13 }}>{status.message}</div>
             <div className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>
               Could not complete the update. Check your connection and try again.
             </div>

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { ArchiveItem, ArchiveInfo, SortField, SortDirection } from '../types';
 import { buildListingIndex, displayedItems, rangeIds, type ListingIndex } from '../utils/listing';
+import { applyTheme, normalizeTheme, savedTheme, type ThemePreference } from '../utils/theme';
 import { CodedError, ErrorCode, errorCode, skippedFiles, toErrorMessage } from '../utils/appError';
 
 export { toErrorMessage };
@@ -68,7 +69,7 @@ interface ArchiveState {
   password: string | null;
   isFlatView: boolean;
   showHiddenFiles: boolean;
-  theme: 'dark' | 'light';
+  theme: ThemePreference;
 
   // Sorting
   sortField: SortField;
@@ -141,8 +142,8 @@ interface ArchiveState {
   closePasswordPrompt: () => void;
   /** Run an archive call, prompting for a password while main says one is needed or wrong. */
   withPassword: <T>(path: string, password: string | undefined, run: (password?: string) => Promise<T>) => Promise<{ result: T; password?: string }>;
-  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => void;
-  setTheme: (theme: 'dark' | 'light') => Promise<void>;
+  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: string }) => void;
+  setTheme: (theme: ThemePreference) => Promise<void>;
   setDialog: (name: string, open: boolean) => void;
   setStatusMessage: (msg: string) => void;
   refreshArchive: () => Promise<void>;
@@ -211,7 +212,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   password: null,
   isFlatView: false,
   showHiddenFiles: true,
-  theme: 'dark',
+  theme: savedTheme(),
   sortField: 'name',
   sortDirection: 'asc',
 
@@ -616,18 +617,11 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     }
   },
 
-  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => {
+  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: string }) => {
     const nextShowHiddenFiles = prefs.showHiddenFiles ?? true;
-    const nextTheme: 'dark' | 'light' = prefs.theme === 'light' ? 'light' : 'dark';
+    const nextTheme = normalizeTheme(prefs.theme);
     const { listingIndex, currentPath, searchQuery, isFlatView, sortField, sortDirection } = get();
-    if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', nextTheme);
-    }
-    try {
-      localStorage.setItem('ziporzoom-theme', nextTheme);
-    } catch {
-      // localStorage unavailable — ignore
-    }
+    applyTheme(nextTheme);
     set({
       showHiddenFiles: nextShowHiddenFiles,
       theme: nextTheme,
@@ -643,15 +637,8 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     });
   },
 
-  setTheme: async (theme: 'dark' | 'light') => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', theme);
-    }
-    try {
-      localStorage.setItem('ziporzoom-theme', theme);
-    } catch {
-      // localStorage unavailable — ignore
-    }
+  setTheme: async (theme: ThemePreference) => {
+    applyTheme(theme);
     set({ theme });
     try {
       const current = await window.api.getPreferences();

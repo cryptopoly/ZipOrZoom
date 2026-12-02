@@ -16,7 +16,7 @@ const defaultPrefs: Preferences = {
   preservePermissions: true,
   openAfterExtract: true,
   autoCheckUpdates: true,
-  theme: 'dark',
+  theme: 'system',
 };
 
 export const Dashboard: React.FC = () => {

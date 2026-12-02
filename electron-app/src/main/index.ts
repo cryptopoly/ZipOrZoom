@@ -8,6 +8,7 @@ import { killAllChildren } from './services/processRunner';
 import { AutoUpdateService } from './services/autoUpdateService';
 import { PreferencesStore } from './services/preferencesStore';
 import { isTrustedAppUrl, type AppUrlConfig } from './security';
+import { applyThemePreference, watchSystemTheme, windowBackgroundColor } from './theme';
 import { ArchiveService } from './services/archiveService';
 import {
   describePaths,
@@ -29,13 +30,16 @@ const appUrls: AppUrlConfig = { isDev, devServerURL, indexFilePath };
 app.enableSandbox();
 
 function createWindow(): void {
+  applyThemePreference(PreferencesStore.get().theme);
+  watchSystemTheme();
   mainWindow = new BrowserWindow({
     width: 1024,
     height: 700,
     minWidth: 640,
     minHeight: 480,
-    titleBarStyle: 'hiddenInset',
-    backgroundColor: '#1e1e1e',
+    // Inset traffic lights on macOS; the renderer pads its toolbar to clear them.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : {}),
+    backgroundColor: windowBackgroundColor(),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
