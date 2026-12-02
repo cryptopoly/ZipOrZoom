@@ -47,7 +47,8 @@ const activeChildren = new Set<ChildProcess>();
 export function killProcessTree(proc: ChildProcess): void {
   if (proc.pid === undefined || proc.exitCode !== null || proc.signalCode !== null) return;
   if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+    const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+    const killer = spawn(taskkill, ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
     killer.on('error', () => proc.kill());
     return;
   }
