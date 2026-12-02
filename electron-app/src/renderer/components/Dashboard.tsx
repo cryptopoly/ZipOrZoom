@@ -1,5 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useArchive } from '../hooks/useArchive';
+import { skippedFiles, toErrorMessage } from '../utils/appError';
+import { isArchivePath, planDrop } from '../utils/archivePaths';
+import { DropOverlay } from './DropOverlay';
+import { usePlatform } from '../hooks/usePlatform';
+import { formatShortcut } from '../utils/format';
+import { ACCELERATORS } from '../utils/shortcuts';
 import type { Preferences, WatchActivity, WatchRule } from '../types';
 import appIcon from '../assets/ziporzoom-mark.svg';
 import { ThemeToggle } from './ThemeToggle';
@@ -15,7 +21,7 @@ const defaultPrefs: Preferences = {
   preservePermissions: true,
   openAfterExtract: true,
   autoCheckUpdates: true,
-  theme: 'dark',
+  theme: 'system',
 };
 
 export const Dashboard: React.FC = () => {
@@ -85,7 +91,7 @@ export const Dashboard: React.FC = () => {
       setQuickActionStatus(`Created ${basename(outputPath)}`);
       await openArchive(outputPath);
     } catch (error) {
-      setQuickActionStatus(error instanceof Error ? `Error: ${error.message}` : 'Error creating archive');
+      setQuickActionStatus(`Error: ${toErrorMessage(error, 'Could not create the archive')}`);
     } finally {
       setIsProcessing(false);
     }
@@ -99,39 +105,53 @@ export const Dashboard: React.FC = () => {
     setProcessingLabel('Extracting');
 
     try {
+      const { withPassword } = useArchive.getState();
+      let kept = 0;
       for (const archivePath of archivePaths) {
-        await window.api.extractAll(archivePath, dirname(archivePath));
+        try {
+          await withPassword(archivePath, undefined, (pw) => window.api.extractAll(archivePath, dirname(archivePath), pw));
+        } catch (error) {
+          const skipped = skippedFiles(error);
+          if (!skipped) throw error;
+          kept += skipped.length;
+        }
       }
 
-      setQuickActionStatus(
-        archivePaths.length === 1
-          ? `Extracted ${basename(archivePaths[0])}`
-          : `Extracted ${archivePaths.length} archives`
-      );
+      const done = archivePaths.length === 1
+        ? `Extracted ${basename(archivePaths[0])}`
+        : `Extracted ${archivePaths.length} archives`;
+      setQuickActionStatus(kept > 0 ? `${done}; kept ${kept} existing file${kept === 1 ? '' : 's'}` : done);
     } catch (error) {
-      setQuickActionStatus(error instanceof Error ? `Error: ${error.message}` : 'Error extracting archive');
+      setQuickActionStatus(`Error: ${toErrorMessage(error, 'Could not extract the archive')}`);
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const onDrop = async (event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const filePaths = Array.from(event.dataTransfer.files)
-      .map((file) => window.api.getPathForFile(file))
-      .filter(Boolean);
-
-    if (filePaths.length === 0) {
-      setQuickActionStatus('Error: Could not read the dropped file path.');
-      return;
-    }
-
-    if (filePaths.every(isArchivePath)) {
+  const onDropPaths = async (filePaths: string[]) => {
+    if (isProcessing) return;
+    const plan = planDrop(filePaths);
+    if (plan === 'extract') {
       await handleQuickExtract(filePaths);
       return;
     }
+    if (plan === 'compress') {
+      await handleQuickCompress(filePaths);
+      return;
+    }
 
-    await handleQuickCompress(filePaths);
+    // Archives and plain files together: ask instead of compressing everything.
+    const archives = filePaths.filter(isArchivePath);
+    const choice = await useArchive.getState().requestChoice({
+      title: 'Archives and files dropped',
+      message: `You dropped ${archives.length} archive${archives.length === 1 ? '' : 's'} and ${filePaths.length - archives.length} other item${filePaths.length - archives.length === 1 ? '' : 's'}. What should happen?`,
+      choices: [
+        { value: 'extract', label: `Extract ${archives.length} archive${archives.length === 1 ? '' : 's'}` },
+        { value: 'compress', label: `Compress all ${filePaths.length}`, primary: true },
+      ],
+    });
+    if (choice === 'extract') await handleQuickExtract(archives);
+    else if (choice === 'compress') await handleQuickCompress(filePaths);
   };
 
   return (
@@ -154,27 +174,30 @@ export const Dashboard: React.FC = () => {
           <ActionCard
             icon={'\uD83D\uDCC1'}
             title="Open Archive"
-            shortcut="Ctrl/Cmd+O"
+            shortcut={ACCELERATORS.openArchive}
             onClick={handleOpen}
           />
           <ActionCard
             icon="+"
             title="Create New"
-            shortcut="Ctrl/Cmd+N"
+            shortcut={ACCELERATORS.newArchive}
             onClick={() => setDialog('createDialog', true)}
           />
           <ActionCard
             icon="?"
             title="Help Guide"
-            shortcut="Ctrl/Cmd+?"
+            shortcut={ACCELERATORS.helpGuide}
             onClick={() => setDialog('helpGuide', true)}
           />
         </section>
 
+        <DropOverlay
+          label="Drop archives to extract or files to compress"
+          onDropPaths={(paths) => void onDropPaths(paths)}
+        />
         <section
           className={`dashboard-dropzone ${isProcessing ? 'is-busy' : ''}`}
-          onDrop={onDrop}
-          onDragOver={(event) => event.preventDefault()}
+          aria-live="polite"
         >
           {isProcessing ? (
             <div className="dashboard-drop-copy">{processingLabel}...</div>
@@ -250,13 +273,17 @@ const ActionCard: React.FC<{
   title: string;
   shortcut: string;
   onClick: () => void;
-}> = ({ icon, title, shortcut, onClick }) => (
-  <button className="dashboard-action-card" onClick={onClick}>
-    <span className="dashboard-action-icon">{icon}</span>
-    <span className="dashboard-action-title">{title}</span>
-    <span className="dashboard-action-shortcut">{shortcut}</span>
-  </button>
-);
+}> = ({ icon, title, shortcut, onClick }) => {
+  const { isMac } = usePlatform();
+  const keys = formatShortcut(shortcut, isMac);
+  return (
+    <button className="dashboard-action-card" onClick={onClick} aria-keyshortcuts={shortcut.replace('CmdOrCtrl', isMac ? 'Meta' : 'Control')}>
+      <span className="dashboard-action-icon" aria-hidden="true">{icon}</span>
+      <span className="dashboard-action-title">{title}</span>
+      <kbd className="dashboard-action-shortcut">{keys}</kbd>
+    </button>
+  );
+};
 
 const DashboardSection: React.FC<{
   title: string;
@@ -335,35 +362,6 @@ function archiveExtensionForFormat(format: string): string {
     default:
       return format;
   }
-}
-
-function isArchivePath(filePath: string): boolean {
-  const lowercasedPath = filePath.toLowerCase();
-  const knownExtensions = [
-    '.tar.gz',
-    '.tar.bz2',
-    '.tar.xz',
-    '.tar.zst',
-    '.tar.br',
-    '.tar.lz4',
-    '.tgz',
-    '.tbz2',
-    '.tbz',
-    '.txz',
-    '.tzst',
-    '.zip',
-    '.rar',
-    '.7z',
-    '.tar',
-    '.gz',
-    '.bz2',
-    '.xz',
-    '.zst',
-    '.br',
-    '.lz4',
-  ];
-
-  return knownExtensions.some((extension) => lowercasedPath.endsWith(extension));
 }
 
 function pathsEqual(left: string, right: string): boolean {

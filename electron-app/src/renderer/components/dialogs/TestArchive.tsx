@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 export const TestArchive: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
@@ -26,61 +27,54 @@ export const TestArchive: React.FC = () => {
   const archiveName = archiveURL?.split('/').pop() || 'Archive';
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Test Archive</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+    <Dialog title="Test Archive" onClose={close}>
+      <div className="dialog-body">
+        <div style={{ marginBottom: 12 }}>
+          <span className="text-muted">Testing: </span>
+          <span className="text-mono">{archiveName}</span>
         </div>
 
-        <div className="dialog-body">
-          <div style={{ marginBottom: 12 }}>
-            <span className="text-muted">Testing: </span>
-            <span className="text-mono">{archiveName}</span>
+        {isTesting && (
+          <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+            {'\u23F3'} Testing archive integrity...
           </div>
+        )}
 
-          {isTesting && (
-            <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
-              {'\u23F3'} Testing archive integrity...
+        {result && (
+          <>
+            <div style={{ marginBottom: 12 }}>
+              {result.success ? (
+                <span className="badge badge-success">{'\u2713'} PASS</span>
+              ) : (
+                <span className="badge badge-danger">{'\u2717'} FAIL</span>
+              )}
             </div>
-          )}
 
-          {result && (
-            <>
-              <div style={{ marginBottom: 12 }}>
-                {result.success ? (
-                  <span className="badge badge-success">{'\u2713'} PASS</span>
-                ) : (
-                  <span className="badge badge-danger">{'\u2717'} FAIL</span>
-                )}
+            <div className="form-group">
+              <span className="form-label">Output</span>
+              <div className="output-box">
+                {result.output || 'No output'}
               </div>
-
-              <div className="form-group">
-                <span className="form-label">Output</span>
-                <div className="output-box">
-                  {result.output || 'No output'}
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-          {result && !result.success && (
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                setResult(null);
-                setIsTesting(true);
-                testArchive().then(setResult).finally(() => setIsTesting(false));
-              }}
-            >
-              Retry
-            </button>
-          )}
-        </div>
+            </div>
+          </>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+        {result && !result.success && (
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setResult(null);
+              setIsTesting(true);
+              testArchive().then(setResult).finally(() => setIsTesting(false));
+            }}
+          >
+            Retry
+          </button>
+        )}
+      </div>
+    </Dialog>
   );
 };

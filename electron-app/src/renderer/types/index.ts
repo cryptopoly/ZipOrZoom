@@ -103,7 +103,8 @@ export interface Preferences {
   preservePermissions: boolean;
   openAfterExtract: boolean;
   autoCheckUpdates: boolean;
-  theme: 'dark' | 'light';
+  /** 'system' follows the OS appearance. */
+  theme: 'system' | 'dark' | 'light';
 }
 
 /** Mirrors UpdateStatus in src/main/updateSupport.ts. */

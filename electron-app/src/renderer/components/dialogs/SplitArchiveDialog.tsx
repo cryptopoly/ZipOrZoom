@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useArchive } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 type SplitUnit = 'KB' | 'MB' | 'GB';
 
@@ -44,71 +45,64 @@ export const SplitArchiveDialog: React.FC = () => {
   };
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog split-archive-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Split Archive</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
-        </div>
+    <Dialog title="Split Archive" onClose={close} className="split-archive-dialog">
+      <div className="dialog-body">
+        <div className="split-archive-source">{basename(sourcePath) || 'No archive selected.'}</div>
 
-        <div className="dialog-body">
-          <div className="split-archive-source">{basename(sourcePath) || 'No archive selected.'}</div>
-
-          <div className="create-inline-row split-archive-controls">
-            <span className="form-label">Volume Size</span>
-            <input
-              type="number"
-              min={1}
-              className="form-input"
-              value={splitSize}
-              onChange={(event) => setSplitSize(event.target.value)}
-            />
-            <select
-              className="form-input split-archive-unit"
-              value={splitUnit}
-              onChange={(event) => setSplitUnit(event.target.value as SplitUnit)}
-            >
-              <option value="KB">KB</option>
-              <option value="MB">MB</option>
-              <option value="GB">GB</option>
-            </select>
-          </div>
-
-          {error && <div className="create-error">{error}</div>}
-
-          {isSplitting && (
-            <div className="text-muted">Splitting archive...</div>
-          )}
-
-          {partPaths.length > 0 && (
-            <div className="split-archive-result">
-              <div className="recompression-result-title">Created {partPaths.length} part(s)</div>
-              <div className="output-box split-archive-parts">
-                {partPaths.map((partPath) => (
-                  <div key={partPath}>{basename(partPath)}</div>
-                ))}
-              </div>
-              <div className="recompression-result-actions mt-12">
-                <button className="btn btn-small" onClick={() => window.api.showItemInFolder(partPaths[0])}>
-                  Show Parts
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-          <button
-            className="btn btn-primary"
-            onClick={() => void handleSplit()}
-            disabled={isSplitting || !sourcePath}
+        <div className="create-inline-row split-archive-controls">
+          <label className="form-label" htmlFor="split-archive-volume-size">Volume Size</label>
+          <input id="split-archive-volume-size"
+            type="number"
+            min={1}
+            className="form-input"
+            value={splitSize}
+            onChange={(event) => setSplitSize(event.target.value)}
+          />
+          <select
+            className="form-input split-archive-unit"
+            value={splitUnit}
+            onChange={(event) => setSplitUnit(event.target.value as SplitUnit)}
           >
-            {isSplitting ? 'Splitting...' : 'Split'}
-          </button>
+            <option value="KB">KB</option>
+            <option value="MB">MB</option>
+            <option value="GB">GB</option>
+          </select>
         </div>
+
+        {error && <div className="create-error">{error}</div>}
+
+        {isSplitting && (
+          <div className="text-muted">Splitting archive...</div>
+        )}
+
+        {partPaths.length > 0 && (
+          <div className="split-archive-result">
+            <div className="recompression-result-title">Created {partPaths.length} part(s)</div>
+            <div className="output-box split-archive-parts">
+              {partPaths.map((partPath) => (
+                <div key={partPath}>{basename(partPath)}</div>
+              ))}
+            </div>
+            <div className="recompression-result-actions mt-12">
+              <button className="btn btn-small" onClick={() => window.api.showItemInFolder(partPaths[0])}>
+                Show Parts
+              </button>
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+        <button
+          className="btn btn-primary"
+          onClick={() => void handleSplit()}
+          disabled={isSplitting || !sourcePath}
+        >
+          {isSplitting ? 'Splitting...' : 'Split'}
+        </button>
+      </div>
+    </Dialog>
   );
 };
 

@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import type { ArchiveItem, ArchiveInfo, SortField, SortDirection } from '../types';
+import { buildListingIndex, displayedItems, rangeIds, type ListingIndex } from '../utils/listing';
+import { applyTheme, normalizeTheme, savedTheme, type ThemePreference } from '../utils/theme';
+import { CodedError, ErrorCode, errorCode, skippedFiles, toErrorMessage } from '../utils/appError';
+
+export { toErrorMessage };
 
 export interface CreateDialogDraft {
   archiveName?: string;
@@ -20,23 +25,52 @@ export interface ConfirmRequest {
   title: string;
   message: string;
   confirmLabel: string;
+  /** Red confirm button (default). False for a neutral choice. */
+  destructive?: boolean;
   resolve: (confirmed: boolean) => void;
 }
 
-/** Readable message from an IPC error (drops Electron's "Error invoking remote method" prefix). */
-export function toErrorMessage(err: unknown, fallback: string): string {
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  const cleaned = raw.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, '').trim();
-  return cleaned || fallback;
+export interface ChoiceOption {
+  value: string;
+  label: string;
+  primary?: boolean;
 }
+
+export interface ChoiceRequest {
+  title: string;
+  message: string;
+  choices: ChoiceOption[];
+  resolve: (value: string | null) => void;
+}
+
+export interface PasswordPromptState {
+  path: string;
+  /** Inline error, e.g. after a wrong password. */
+  error: string | null;
+  /** A submitted password is being tried. */
+  busy: boolean;
+  resolve: (password: string | null) => void;
+}
+
+export interface ExtractResult {
+  /** Existing files left alone because overwrite is off. */
+  skipped: string[];
+}
+
+export const PASSWORD_CANCELLED = 'passwordCancelled';
 
 interface ArchiveState {
   // Archive data
   archiveURL: string | null;
   archiveInfo: ArchiveInfo | null;
   items: ArchiveItem[];
+  /** Children per folder, built once per load. */
+  listingIndex: ListingIndex<ArchiveItem>;
   displayedItems: ArchiveItem[];
   selectedItems: Set<string>;
+  /** Row that keyboard focus and Shift ranges start from. */
+  focusedId: string | null;
+  selectionAnchor: string | null;
   currentPath: string;
   pathHistory: string[];
   pathForwardStack: string[];
@@ -48,7 +82,7 @@ interface ArchiveState {
   password: string | null;
   isFlatView: boolean;
   showHiddenFiles: boolean;
-  theme: 'dark' | 'light';
+  theme: ThemePreference;
 
   // Sorting
   sortField: SortField;
@@ -80,12 +114,11 @@ interface ArchiveState {
   splitSourcePath: string | null;
   sfxSourcePath: string | null;
   showUpdateDialog: boolean;
-  showPasswordPrompt: boolean;
-  passwordPromptPath: string | null;
-  passwordPromptMessage: string;
+  passwordPrompt: PasswordPromptState | null;
   showKeyboardShortcuts: boolean;
   createDialogDraft: CreateDialogDraft | null;
   confirmRequest: ConfirmRequest | null;
+  choiceRequest: ChoiceRequest | null;
 
   // Actions
   openArchive: (path: string, password?: string) => Promise<void>;
@@ -95,11 +128,14 @@ interface ArchiveState {
   goForward: () => void;
   goUp: () => void;
   navigateToPath: (path: string) => void;
-  extractAll: (destination: string) => Promise<void>;
-  extractSelected: (destination: string) => Promise<void>;
+  extractAll: (destination: string) => Promise<ExtractResult>;
+  extractSelected: (destination: string) => Promise<ExtractResult>;
   testArchive: () => Promise<{ success: boolean; output: string }>;
   deleteSelected: () => Promise<void>;
   selectItem: (id: string, multi?: boolean) => void;
+  /** Select from the anchor to `id` (Shift-click, Shift-arrows). `additive` keeps the rest. */
+  selectRange: (id: string, additive?: boolean) => void;
+  setFocusedId: (id: string | null) => void;
   selectAll: () => void;
   clearSelection: () => void;
   setSort: (field: SortField) => void;
@@ -113,19 +149,53 @@ interface ArchiveState {
   setPassword: (password: string | null) => void;
   openCreateDialogWithDraft: (draft?: CreateDialogDraft) => void;
   consumeCreateDialogDraft: () => CreateDialogDraft | null;
-  dismissPasswordPrompt: () => void;
-  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => void;
-  setTheme: (theme: 'dark' | 'light') => Promise<void>;
+  /** Ask for a password; resolves null when cancelled. Reuses an open prompt. */
+  requestPassword: (path: string, error?: string | null) => Promise<string | null>;
+  submitPassword: (password: string) => void;
+  cancelPasswordPrompt: () => void;
+  closePasswordPrompt: () => void;
+  /** Run an archive call, prompting for a password while main says one is needed or wrong. */
+  withPassword: <T>(path: string, password: string | undefined, run: (password?: string) => Promise<T>) => Promise<{ result: T; password?: string }>;
+  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: string }) => void;
+  setTheme: (theme: ThemePreference) => Promise<void>;
   setDialog: (name: string, open: boolean) => void;
   setStatusMessage: (msg: string) => void;
   refreshArchive: () => Promise<void>;
   setError: (error: string | null) => void;
   requestConfirm: (request: Omit<ConfirmRequest, 'resolve'>) => Promise<boolean>;
   resolveConfirm: (confirmed: boolean) => void;
+  /** Ask the user to pick one of several actions; resolves null on cancel. */
+  requestChoice: (request: Omit<ChoiceRequest, 'resolve'>) => Promise<string | null>;
+  resolveChoice: (value: string | null) => void;
+}
+
+async function runExtraction(
+  get: () => ArchiveState,
+  set: (partial: Partial<ArchiveState>) => void,
+  startMessage: string,
+  run: (password?: string) => Promise<void>
+): Promise<ExtractResult> {
+  const { archiveURL, password } = get();
+  set({ isLoading: true, statusMessage: startMessage });
+  try {
+    const { password: usedPassword } = await get().withPassword(archiveURL ?? '', password || undefined, run);
+    if (usedPassword) set({ password: usedPassword });
+    set({ isLoading: false, statusMessage: 'Extraction complete' });
+    return { skipped: [] };
+  } catch (err: unknown) {
+    const skipped = skippedFiles(err);
+    if (skipped) {
+      set({ isLoading: false, statusMessage: `Extraction complete, ${skipped.length} existing file(s) kept` });
+      return { skipped };
+    }
+    const message = toErrorMessage(err, 'Extraction failed');
+    set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
+    throw new Error(message);
+  }
 }
 
 function getDisplayedItems(
-  items: ArchiveItem[],
+  index: ListingIndex<ArchiveItem>,
   currentPath: string,
   searchQuery: string,
   isFlatView: boolean,
@@ -133,71 +203,21 @@ function getDisplayedItems(
   sortField: SortField,
   sortDirection: SortDirection
 ): ArchiveItem[] {
-  let filtered: ArchiveItem[];
-
-  if (isFlatView) {
-    filtered = items.filter((item) => !item.isDirectory);
-  } else {
-    filtered = items.filter((item) => {
-      if (currentPath === '') {
-        const parts = item.path.split('/').filter(Boolean);
-        return parts.length === 1;
-      }
-      const prefix = currentPath.endsWith('/') ? currentPath : currentPath + '/';
-      if (!item.path.startsWith(prefix)) return false;
-      const remaining = item.path.slice(prefix.length);
-      const parts = remaining.split('/').filter(Boolean);
-      return parts.length === 1;
-    });
-  }
-
-  if (!showHiddenFiles) {
-    filtered = filtered.filter((item) => !item.name.startsWith('.'));
-  }
-
-  if (searchQuery.trim()) {
-    const q = searchQuery.toLowerCase();
-    filtered = filtered.filter((item) => item.name.toLowerCase().includes(q));
-  }
-
-  // Sort
-  filtered.sort((a, b) => {
-    // Directories first
-    if (a.isDirectory !== b.isDirectory) {
-      return a.isDirectory ? -1 : 1;
-    }
-
-    let cmp = 0;
-    switch (sortField) {
-      case 'name':
-        cmp = a.name.localeCompare(b.name);
-        break;
-      case 'size':
-        cmp = a.size - b.size;
-        break;
-      case 'compressedSize':
-        cmp = a.compressedSize - b.compressedSize;
-        break;
-      case 'modified':
-        cmp = a.modified.localeCompare(b.modified);
-        break;
-      case 'ratio':
-        cmp = a.ratio - b.ratio;
-        break;
-    }
-    return sortDirection === 'asc' ? cmp : -cmp;
-  });
-
-  return filtered;
+  return displayedItems(index, currentPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection);
 }
+
+const EMPTY_INDEX: ListingIndex<ArchiveItem> = buildListingIndex<ArchiveItem>([]);
 
 export const useArchive = create<ArchiveState>((set, get) => ({
   // Initial state
   archiveURL: null,
   archiveInfo: null,
   items: [],
+  listingIndex: EMPTY_INDEX,
   displayedItems: [],
   selectedItems: new Set(),
+  focusedId: null,
+  selectionAnchor: null,
   currentPath: '',
   pathHistory: [],
   pathForwardStack: [],
@@ -209,7 +229,7 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   password: null,
   isFlatView: false,
   showHiddenFiles: true,
-  theme: 'dark',
+  theme: savedTheme(),
   sortField: 'name',
   sortDirection: 'asc',
 
@@ -239,24 +259,30 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   splitSourcePath: null,
   sfxSourcePath: null,
   showUpdateDialog: false,
-  showPasswordPrompt: false,
-  passwordPromptPath: null,
-  passwordPromptMessage: '',
+  passwordPrompt: null,
   showKeyboardShortcuts: false,
   createDialogDraft: null,
   confirmRequest: null,
+  choiceRequest: null,
 
   // Actions
   openArchive: async (path: string, password?: string) => {
     set({ isLoading: true, error: null, statusMessage: 'Opening archive...' });
     try {
-      const result = await window.api.openArchive(path, password);
+      const { result, password: usedPassword } = await get().withPassword(path, password, (pw) =>
+        window.api.openArchive(path, pw)
+      );
+      const listingIndex = buildListingIndex(result.items);
       set({
         archiveURL: path,
         archiveInfo: result.info,
         items: result.items,
+        listingIndex,
+        focusedId: null,
+        selectionAnchor: null,
+        searchQuery: '',
         displayedItems: getDisplayedItems(
-          result.items,
+          listingIndex,
           '',
           '',
           false,
@@ -269,25 +295,19 @@ export const useArchive = create<ArchiveState>((set, get) => ({
         pathForwardStack: [],
         selectedItems: new Set(),
         isLoading: false,
-        password: password || null,
+        password: usedPassword || null,
         isFlatView: false,
-        showPasswordPrompt: false,
-        passwordPromptPath: null,
-        passwordPromptMessage: '',
         statusMessage: `Opened: ${path.split('/').pop()}`,
       });
     } catch (err: unknown) {
-      const message = toErrorMessage(err, 'Failed to open archive');
-      const looksPasswordRelated = /password/i.test(message);
+      if (errorCode(err) === PASSWORD_CANCELLED) {
+        set({ isLoading: false, statusMessage: 'Password required' });
+        return;
+      }
       set({
         isLoading: false,
-        error: message,
-        statusMessage: looksPasswordRelated ? 'Password required' : 'Error opening archive',
-        showPasswordPrompt: looksPasswordRelated,
-        passwordPromptPath: looksPasswordRelated ? path : null,
-        passwordPromptMessage: looksPasswordRelated
-          ? (password ? 'Incorrect password. Try again.' : 'This archive is password protected.')
-          : '',
+        error: toErrorMessage(err, 'Failed to open archive'),
+        statusMessage: 'Error opening archive',
       });
     }
   },
@@ -297,63 +317,65 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       archiveURL: null,
       archiveInfo: null,
       items: [],
+      listingIndex: EMPTY_INDEX,
       displayedItems: [],
       selectedItems: new Set(),
+      focusedId: null,
+      selectionAnchor: null,
       currentPath: '',
       pathHistory: [],
       pathForwardStack: [],
       error: null,
       searchQuery: '',
       isFlatView: false,
-      showPasswordPrompt: false,
-      passwordPromptPath: null,
-      passwordPromptMessage: '',
       statusMessage: 'Ready',
     });
   },
 
   navigateInto: (item: ArchiveItem) => {
     if (!item.isDirectory) return;
-    const { currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     const newPath = item.path;
-    const newDisplayed = getDisplayedItems(items, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection);
+    const newDisplayed = getDisplayedItems(listingIndex, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection);
     set({
       currentPath: newPath,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: [],
       displayedItems: newDisplayed,
       selectedItems: new Set(),
+      focusedId: null,
+      selectionAnchor: null,
     });
   },
 
   goBack: () => {
-    const { pathHistory, currentPath, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { pathHistory, currentPath, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (pathHistory.length === 0) return;
     const prev = pathHistory[pathHistory.length - 1];
     set({
       currentPath: prev,
       pathHistory: pathHistory.slice(0, -1),
       pathForwardStack: [currentPath, ...get().pathForwardStack],
-      displayedItems: getDisplayedItems(items, prev, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, prev, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
 
   goForward: () => {
-    const { pathForwardStack, currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { pathForwardStack, currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (pathForwardStack.length === 0) return;
     const next = pathForwardStack[0];
     set({
       currentPath: next,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: pathForwardStack.slice(1),
-      displayedItems: getDisplayedItems(items, next, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, next, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
 
   goUp: () => {
-    const { currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (currentPath === '') return;
     const parts = currentPath.split('/').filter(Boolean);
     parts.pop();
@@ -362,51 +384,41 @@ export const useArchive = create<ArchiveState>((set, get) => ({
       currentPath: newPath,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: [],
-      displayedItems: getDisplayedItems(items, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, newPath, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
 
   navigateToPath: (path: string) => {
-    const { currentPath, pathHistory, items, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
+    const { currentPath, pathHistory, listingIndex, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection } = get();
     if (path === currentPath) return;
     set({
       currentPath: path,
       pathHistory: [...pathHistory, currentPath],
       pathForwardStack: [],
-      displayedItems: getDisplayedItems(items, path, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, path, searchQuery, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
 
   // Both extract actions rethrow so callers (ExtractDialog) can show the real error.
+  // Files skipped because overwrite is off are a warning, returned in the result.
   extractAll: async (destination: string) => {
-    const { archiveURL, password } = get();
+    const { archiveURL } = get();
     if (!archiveURL) throw new Error('No archive is open.');
-    set({ isLoading: true, statusMessage: 'Extracting all files...' });
-    try {
-      await window.api.extractAll(archiveURL, destination, password || undefined);
-      set({ isLoading: false, statusMessage: 'Extraction complete' });
-    } catch (err: unknown) {
-      const message = toErrorMessage(err, 'Extraction failed');
-      set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
-      throw new Error(message);
-    }
+    return runExtraction(get, set, 'Extracting all files...', (pw) =>
+      window.api.extractAll(archiveURL, destination, pw)
+    );
   },
 
   extractSelected: async (destination: string) => {
-    const { archiveURL, selectedItems, password } = get();
+    const { archiveURL, selectedItems } = get();
     if (!archiveURL) throw new Error('No archive is open.');
     if (selectedItems.size === 0) throw new Error('No items are selected.');
-    set({ isLoading: true, statusMessage: 'Extracting selected files...' });
-    try {
-      await window.api.extractSelected(archiveURL, Array.from(selectedItems), destination, password || undefined);
-      set({ isLoading: false, statusMessage: 'Extraction complete' });
-    } catch (err: unknown) {
-      const message = toErrorMessage(err, 'Extraction failed');
-      set({ isLoading: false, statusMessage: /cancelled/i.test(message) ? 'Extraction cancelled' : 'Extraction failed' });
-      throw new Error(message);
-    }
+    const items = Array.from(selectedItems);
+    return runExtraction(get, set, 'Extracting selected files...', (pw) =>
+      window.api.extractSelected(archiveURL, items, destination, pw)
+    );
   },
 
   testArchive: async () => {
@@ -414,15 +426,18 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     if (!archiveURL) return { success: false, output: 'No archive open' };
     set({ isLoading: true, statusMessage: 'Testing archive...' });
     try {
-      const result = await window.api.testArchive(archiveURL, password || undefined);
+      const { result, password: usedPassword } = await get().withPassword(archiveURL, password || undefined, (pw) =>
+        window.api.testArchive(archiveURL, pw)
+      );
+      if (usedPassword) set({ password: usedPassword });
       set({
         isLoading: false,
         statusMessage: result.success ? 'Archive test passed' : 'Archive test failed',
       });
       return { success: result.success, output: result.output };
-    } catch (err: any) {
+    } catch (err: unknown) {
       set({ isLoading: false, statusMessage: 'Test failed' });
-      return { success: false, output: err?.message || 'Test failed' };
+      return { success: false, output: toErrorMessage(err, 'Test failed') };
     }
   },
 
@@ -451,17 +466,37 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   selectItem: (id: string, multi?: boolean) => {
     const { selectedItems } = get();
     const newSelected = new Set(multi ? selectedItems : []);
-    if (newSelected.has(id)) {
+    if (multi && newSelected.has(id)) {
       newSelected.delete(id);
     } else {
       newSelected.add(id);
     }
-    set({ selectedItems: newSelected });
+    set({ selectedItems: newSelected, focusedId: id, selectionAnchor: id });
+  },
+
+  selectRange: (id: string, additive?: boolean) => {
+    const { displayedItems: shown, selectionAnchor, selectedItems } = get();
+    const anchorId = selectionAnchor ?? id;
+    let from = -1;
+    let to = -1;
+    for (let i = 0; i < shown.length && (from < 0 || to < 0); i += 1) {
+      if (shown[i].id === anchorId) from = i;
+      if (shown[i].id === id) to = i;
+    }
+    if (to < 0) return;
+    if (from < 0) from = to;
+    const next = new Set(additive ? selectedItems : []);
+    for (const rangeId of rangeIds(shown, from, to)) next.add(rangeId);
+    set({ selectedItems: next, focusedId: id, selectionAnchor: shown[from].id });
+  },
+
+  setFocusedId: (id: string | null) => {
+    set({ focusedId: id });
   },
 
   selectAll: () => {
-    const { displayedItems } = get();
-    set({ selectedItems: new Set(displayedItems.map((i) => i.id)) });
+    const { displayedItems: shown } = get();
+    set({ selectedItems: new Set(shown.map((i) => i.id)) });
   },
 
   clearSelection: () => {
@@ -469,20 +504,20 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   },
 
   setSort: (field: SortField) => {
-    const { sortField, sortDirection, items, currentPath, searchQuery, isFlatView, showHiddenFiles } = get();
+    const { sortField, sortDirection, listingIndex, currentPath, searchQuery, isFlatView, showHiddenFiles } = get();
     const newDirection = sortField === field && sortDirection === 'asc' ? 'desc' : 'asc';
     set({
       sortField: field,
       sortDirection: newDirection,
-      displayedItems: getDisplayedItems(items, currentPath, searchQuery, isFlatView, showHiddenFiles, field, newDirection),
+      displayedItems: getDisplayedItems(listingIndex, currentPath, searchQuery, isFlatView, showHiddenFiles, field, newDirection),
     });
   },
 
   setSearch: (query: string) => {
-    const { items, currentPath, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
+    const { listingIndex, currentPath, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
     set({
       searchQuery: query,
-      displayedItems: getDisplayedItems(items, currentPath, query, isFlatView, showHiddenFiles, sortField, sortDirection),
+      displayedItems: getDisplayedItems(listingIndex, currentPath, query, isFlatView, showHiddenFiles, sortField, sortDirection),
       selectedItems: new Set(),
     });
   },
@@ -492,12 +527,12 @@ export const useArchive = create<ArchiveState>((set, get) => ({
   },
 
   toggleFlatView: () => {
-    const { items, currentPath, searchQuery, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
+    const { listingIndex, currentPath, searchQuery, sortField, sortDirection, isFlatView, showHiddenFiles } = get();
     const nextFlatView = !isFlatView;
     set({
       isFlatView: nextFlatView,
       displayedItems: getDisplayedItems(
-        items,
+        listingIndex,
         currentPath,
         searchQuery,
         nextFlatView,
@@ -554,31 +589,62 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     return draft;
   },
 
-  dismissPasswordPrompt: () => {
-    set({
-      showPasswordPrompt: false,
-      passwordPromptPath: null,
-      passwordPromptMessage: '',
+  requestPassword: (path: string, error?: string | null) => {
+    return new Promise<string | null>((resolve) => {
+      const previous = get().passwordPrompt;
+      if (previous && previous.path !== path) previous.resolve(null);
+      set({ passwordPrompt: { path, error: error ?? null, busy: false, resolve } });
     });
   },
 
-  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: 'dark' | 'light' }) => {
-    const nextShowHiddenFiles = prefs.showHiddenFiles ?? true;
-    const nextTheme: 'dark' | 'light' = prefs.theme === 'light' ? 'light' : 'dark';
-    const { items, currentPath, searchQuery, isFlatView, sortField, sortDirection } = get();
-    if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', nextTheme);
-    }
+  submitPassword: (password: string) => {
+    const prompt = get().passwordPrompt;
+    if (!prompt || prompt.busy) return;
+    set({ passwordPrompt: { ...prompt, busy: true, error: null } });
+    prompt.resolve(password);
+  },
+
+  cancelPasswordPrompt: () => {
+    const prompt = get().passwordPrompt;
+    set({ passwordPrompt: null });
+    prompt?.resolve(null);
+  },
+
+  closePasswordPrompt: () => {
+    if (get().passwordPrompt) set({ passwordPrompt: null });
+  },
+
+  withPassword: async (path, password, run) => {
+    let current = password;
     try {
-      localStorage.setItem('ziporzoom-theme', nextTheme);
-    } catch {
-      // localStorage unavailable — ignore
+      for (;;) {
+        try {
+          const result = await run(current);
+          return { result, password: current };
+        } catch (err: unknown) {
+          const code = errorCode(err);
+          if (code !== ErrorCode.PasswordRequired && code !== ErrorCode.IncorrectPassword) throw err;
+          const wrong = code === ErrorCode.IncorrectPassword || Boolean(current);
+          const next = await get().requestPassword(path, wrong ? 'Incorrect password. Try again.' : null);
+          if (next === null) throw new CodedError(PASSWORD_CANCELLED, 'A password is needed to continue.');
+          current = next;
+        }
+      }
+    } finally {
+      get().closePasswordPrompt();
     }
+  },
+
+  loadPreferencesSnapshot: (prefs: { showHiddenFiles?: boolean; theme?: string }) => {
+    const nextShowHiddenFiles = prefs.showHiddenFiles ?? true;
+    const nextTheme = normalizeTheme(prefs.theme);
+    const { listingIndex, currentPath, searchQuery, isFlatView, sortField, sortDirection } = get();
+    applyTheme(nextTheme);
     set({
       showHiddenFiles: nextShowHiddenFiles,
       theme: nextTheme,
       displayedItems: getDisplayedItems(
-        items,
+        listingIndex,
         currentPath,
         searchQuery,
         isFlatView,
@@ -589,15 +655,8 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     });
   },
 
-  setTheme: async (theme: 'dark' | 'light') => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', theme);
-    }
-    try {
-      localStorage.setItem('ziporzoom-theme', theme);
-    } catch {
-      // localStorage unavailable — ignore
-    }
+  setTheme: async (theme: ThemePreference) => {
+    applyTheme(theme);
     set({ theme });
     try {
       const current = await window.api.getPreferences();
@@ -621,11 +680,13 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     if (!archiveURL) return;
     try {
       const result = await window.api.openArchive(archiveURL, password || undefined);
+      const listingIndex = buildListingIndex(result.items);
       set({
         items: result.items,
+        listingIndex,
         archiveInfo: result.info,
         displayedItems: getDisplayedItems(
-          result.items,
+          listingIndex,
           currentPath,
           searchQuery,
           isFlatView,
@@ -655,5 +716,18 @@ export const useArchive = create<ArchiveState>((set, get) => ({
     const request = get().confirmRequest;
     set({ confirmRequest: null });
     request?.resolve(confirmed);
+  },
+
+  requestChoice: (request) => {
+    get().choiceRequest?.resolve(null);
+    return new Promise<string | null>((resolve) => {
+      set({ choiceRequest: { ...request, resolve } });
+    });
+  },
+
+  resolveChoice: (value: string | null) => {
+    const request = get().choiceRequest;
+    set({ choiceRequest: null });
+    request?.resolve(value);
   },
 }));

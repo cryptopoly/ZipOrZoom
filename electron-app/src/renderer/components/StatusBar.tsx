@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useArchive } from '../hooks/useArchive';
 
 export const StatusBar: React.FC = () => {
@@ -8,8 +8,8 @@ export const StatusBar: React.FC = () => {
   const statusMessage = useArchive((s) => s.statusMessage);
   const isLoading = useArchive((s) => s.isLoading);
 
-  const fileCount = displayedItems.filter((i) => !i.isDirectory).length;
-  const folderCount = displayedItems.filter((i) => i.isDirectory).length;
+  const folderCount = useMemo(() => displayedItems.reduce((n, i) => n + (i.isDirectory ? 1 : 0), 0), [displayedItems]);
+  const fileCount = displayedItems.length - folderCount;
 
   return (
     <div className="status-bar">
@@ -31,7 +31,7 @@ export const StatusBar: React.FC = () => {
           </span>
         </>
       )}
-      <span className="status-message">
+      <span className="status-message" role="status" aria-live="polite">
         {isLoading && '\u23F3 '}
         {statusMessage}
       </span>

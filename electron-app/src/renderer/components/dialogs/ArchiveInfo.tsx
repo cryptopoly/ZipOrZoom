@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { useArchive } from '../../hooks/useArchive';
+import { useArchive, toErrorMessage } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
+import { formatSize as formatSizeForPlatform, sizeBaseFor } from '../../utils/format';
+import { currentPlatform } from '../../hooks/usePlatform';
 
 export const ArchiveInfo: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
@@ -24,7 +27,11 @@ export const ArchiveInfo: React.FC = () => {
 
   const handleLock = async () => {
     if (!canLock) return;
-    if (!window.confirm('Locking a RAR archive is irreversible. Continue?')) {
+    if (!(await useArchive.getState().requestConfirm({
+      title: 'Lock archive',
+      message: 'A locked RAR archive can never be changed again. This cannot be undone.',
+      confirmLabel: 'Lock archive',
+    }))) {
       return;
     }
 
@@ -36,105 +43,98 @@ export const ArchiveInfo: React.FC = () => {
       await refreshArchive();
       setStatusMessage('Archive locked');
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Failed to lock archive.');
+      setActionError(toErrorMessage(error, 'Failed to lock archive.'));
     } finally {
       setIsLocking(false);
     }
   };
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog archive-info-dialog" onClick={(event) => event.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Archive Information</span>
-          <button className="close-btn" onClick={close}>{'\u2715'}</button>
+    <Dialog title="Archive Information" onClose={close} className="archive-info-dialog">
+      <div className="dialog-body">
+        <div className="archive-info-grid">
+          <InfoRow label="Format" value={archiveInfo.format} />
+          <InfoRow label="Path" value={archiveInfo.path} mono />
+          <InfoRow label="Files" value={String(archiveInfo.totalFiles)} />
+          <InfoRow label="Folders" value={String(archiveInfo.totalFolders)} />
+          <InfoRow label="Uncompressed" value={formatSize(archiveInfo.totalSize)} />
+          <InfoRow label="Compressed" value={formatSize(archiveInfo.compressedSize)} />
+          <InfoRow label="Encrypted" value={archiveInfo.isEncrypted ? 'Yes' : 'No'} />
+          <InfoRow
+            label="Comment"
+            value={archiveInfo.comment || 'No archive comment stored.'}
+          />
         </div>
 
-        <div className="dialog-body">
-          <div className="archive-info-grid">
-            <InfoRow label="Format" value={archiveInfo.format} />
-            <InfoRow label="Path" value={archiveInfo.path} mono />
-            <InfoRow label="Files" value={String(archiveInfo.totalFiles)} />
-            <InfoRow label="Folders" value={String(archiveInfo.totalFolders)} />
-            <InfoRow label="Uncompressed" value={formatSize(archiveInfo.totalSize)} />
-            <InfoRow label="Compressed" value={formatSize(archiveInfo.compressedSize)} />
-            <InfoRow label="Encrypted" value={archiveInfo.isEncrypted ? 'Yes' : 'No'} />
-            <InfoRow
-              label="Comment"
-              value={archiveInfo.comment || 'No archive comment stored.'}
-            />
-          </div>
-
-          <div className="archive-info-actions mt-12">
+        <div className="archive-info-actions mt-12">
+          <button
+            className="btn btn-small"
+            onClick={() => {
+              close();
+              setDialog('commentDialog', true);
+            }}
+          >
+            Archive Comment
+          </button>
+          <button
+            className="btn btn-small"
+            onClick={() => {
+              close();
+              setDialog('historyDialog', true);
+            }}
+          >
+            Open Timeline
+          </button>
+          {canRepair && (
             <button
               className="btn btn-small"
               onClick={() => {
                 close();
-                setDialog('commentDialog', true);
+                openRepairDialog(archiveInfo.path);
               }}
             >
-              Archive Comment
+              Repair Archive
             </button>
-            <button
-              className="btn btn-small"
-              onClick={() => {
-                close();
-                setDialog('historyDialog', true);
-              }}
-            >
-              Open Timeline
-            </button>
-            {canRepair && (
-              <button
-                className="btn btn-small"
-                onClick={() => {
-                  close();
-                  openRepairDialog(archiveInfo.path);
-                }}
-              >
-                Repair Archive
-              </button>
-            )}
-            {canCreateSfx && (
-              <button
-                className="btn btn-small"
-                onClick={() => {
-                  close();
-                  setDialog('sfxDialog', true);
-                }}
-              >
-                Create SFX
-              </button>
-            )}
-            {canLock && (
-              <button className="btn btn-small" onClick={() => void handleLock()} disabled={isLocking}>
-                {isLocking ? 'Locking...' : 'Lock Archive'}
-              </button>
-            )}
-            <button
-              className="btn btn-small"
-              onClick={() => {
-                close();
-                setDialog('splitDialog', true);
-              }}
-            >
-              Split Archive
-            </button>
-            <button className="btn btn-small" onClick={() => window.api.showItemInFolder(archiveInfo.path)}>
-              Show in Folder
-            </button>
-          </div>
-
-          {actionError && (
-            <div className="create-error mt-12">{actionError}</div>
           )}
+          {canCreateSfx && (
+            <button
+              className="btn btn-small"
+              onClick={() => {
+                close();
+                setDialog('sfxDialog', true);
+              }}
+            >
+              Create SFX
+            </button>
+          )}
+          {canLock && (
+            <button className="btn btn-small" onClick={() => void handleLock()} disabled={isLocking}>
+              {isLocking ? 'Locking...' : 'Lock Archive'}
+            </button>
+          )}
+          <button
+            className="btn btn-small"
+            onClick={() => {
+              close();
+              setDialog('splitDialog', true);
+            }}
+          >
+            Split Archive
+          </button>
+          <button className="btn btn-small" onClick={() => window.api.showItemInFolder(archiveInfo.path)}>
+            Show in Folder
+          </button>
         </div>
 
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>Close</button>
-        </div>
+        {actionError && (
+          <div className="create-error mt-12">{actionError}</div>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>Close</button>
+      </div>
+    </Dialog>
   );
 };
 
@@ -145,9 +145,8 @@ const InfoRow: React.FC<{ label: string; value: string; mono?: boolean }> = ({ l
   </>
 );
 
+/** Finder-style 1000s on macOS, 1024s elsewhere. */
 function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return formatSizeForPlatform(bytes, sizeBaseFor(currentPlatform()));
 }
+

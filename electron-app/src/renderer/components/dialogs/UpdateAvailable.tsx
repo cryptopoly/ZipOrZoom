@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useArchive } from '../../hooks/useArchive';
 import type { UpdateStatus } from '../../types';
+import { Dialog } from '../Dialog';
 
 export const UpdateAvailable: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
@@ -51,104 +52,97 @@ export const UpdateAvailable: React.FC = () => {
   const hasUpdate = status.state === 'available' || status.state === 'downloading' || status.state === 'downloaded';
 
   return (
-    <div className="dialog-overlay" onClick={close}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Software Update</span>
-          <button className="close-btn" onClick={close}>{'✕'}</button>
-        </div>
-
-        <div className="dialog-body">
-          {status.state === 'checking' || status.state === 'idle' ? (
-            <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: 24, marginBottom: 8 }}>{'\u{1F50D}'}</div>
-              Checking for updates...
+    <Dialog title="Software Update" onClose={close}>
+      <div className="dialog-body">
+        {status.state === 'checking' || status.state === 'idle' ? (
+          <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: 24, marginBottom: 8 }}>{'\u{1F50D}'}</div>
+            Checking for updates...
+          </div>
+        ) : status.state === 'unsupported' ? (
+          <div style={{ textAlign: 'center', padding: 24 }}>
+            <div style={{ fontSize: 13 }}>{status.message}</div>
+            <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+              Current version: {currentVersion}
             </div>
-          ) : status.state === 'unsupported' ? (
-            <div style={{ textAlign: 'center', padding: 24 }}>
-              <div style={{ fontSize: 13 }}>{status.message}</div>
-              <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
-                Current version: {currentVersion}
+          </div>
+        ) : status.state === 'error' ? (
+          <div style={{ textAlign: 'center', padding: 24 }}>
+            <div style={{ fontSize: 24, marginBottom: 8 }}>{'⚠️'}</div>
+            <div style={{ color: 'var(--danger)', fontSize: 13 }}>{status.message}</div>
+            <div className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>
+              Could not complete the update. Check your connection and try again.
+            </div>
+          </div>
+        ) : status.state === 'not-available' ? (
+          <div style={{ textAlign: 'center', padding: 24 }}>
+            <div style={{ fontSize: 24, marginBottom: 8 }}>{'✅'}</div>
+            <div style={{ fontSize: 13 }}>You're up to date!</div>
+            <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+              Current version: {currentVersion}
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>
+                Version {status.version} Available
+              </div>
+              <div className="text-muted" style={{ fontSize: 11 }}>
+                Current: {currentVersion}
               </div>
             </div>
-          ) : status.state === 'error' ? (
-            <div style={{ textAlign: 'center', padding: 24 }}>
-              <div style={{ fontSize: 24, marginBottom: 8 }}>{'⚠️'}</div>
-              <div style={{ color: 'var(--error)', fontSize: 13 }}>{status.message}</div>
-              <div className="text-muted" style={{ fontSize: 11, marginTop: 8 }}>
-                Could not complete the update. Check your connection and try again.
+
+            {status.releaseNotes && (
+              <div className="output-box" style={{ maxHeight: 150, fontSize: 12, whiteSpace: 'pre-wrap' }}>
+                <div style={{ fontWeight: 500, marginBottom: 4 }}>Release Notes:</div>
+                {status.releaseNotes}
               </div>
-            </div>
-          ) : status.state === 'not-available' ? (
-            <div style={{ textAlign: 'center', padding: 24 }}>
-              <div style={{ fontSize: 24, marginBottom: 8 }}>{'✅'}</div>
-              <div style={{ fontSize: 13 }}>You're up to date!</div>
-              <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
-                Current version: {currentVersion}
-              </div>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>
-                  Version {status.version} Available
+            )}
+
+            {status.state === 'downloading' && (
+              <div>
+                <div className="progress-bar">
+                  <div className="progress-fill" style={{ width: `${percent}%` }} />
                 </div>
-                <div className="text-muted" style={{ fontSize: 11 }}>
-                  Current: {currentVersion}
+                <div className="text-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 4 }}>
+                  Downloading... {percent.toFixed(0)}%
                 </div>
               </div>
+            )}
 
-              {status.releaseNotes && (
-                <div className="output-box" style={{ maxHeight: 150, fontSize: 12, whiteSpace: 'pre-wrap' }}>
-                  <div style={{ fontWeight: 500, marginBottom: 4 }}>Release Notes:</div>
-                  {status.releaseNotes}
+            {status.state === 'downloaded' && (
+              <div style={{ fontSize: 12, textAlign: 'center' }}>
+                Update downloaded, restart to install.
+                <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                  If you restart later, it installs when you next quit ZipOrZoom.
                 </div>
-              )}
-
-              {status.state === 'downloading' && (
-                <div>
-                  <div className="progress-bar">
-                    <div className="progress-fill" style={{ width: `${percent}%` }} />
-                  </div>
-                  <div className="text-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 4 }}>
-                    Downloading... {percent.toFixed(0)}%
-                  </div>
-                </div>
-              )}
-
-              {status.state === 'downloaded' && (
-                <div style={{ fontSize: 12, textAlign: 'center' }}>
-                  Update downloaded, restart to install.
-                  <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
-                    If you restart later, it installs when you next quit ZipOrZoom.
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button className="btn" onClick={close}>
-            {hasUpdate ? 'Later' : 'Close'}
-          </button>
-          {status.state === 'error' && (
-            <button className="btn btn-primary" onClick={handleCheck}>
-              Try Again
-            </button>
-          )}
-          {status.state === 'available' && (
-            <button className="btn btn-primary" onClick={handleDownload}>
-              Download Update
-            </button>
-          )}
-          {status.state === 'downloaded' && (
-            <button className="btn btn-primary" onClick={handleInstall}>
-              Restart to Install
-            </button>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={close}>
+          {hasUpdate ? 'Later' : 'Close'}
+        </button>
+        {status.state === 'error' && (
+          <button className="btn btn-primary" onClick={handleCheck}>
+            Try Again
+          </button>
+        )}
+        {status.state === 'available' && (
+          <button className="btn btn-primary" onClick={handleDownload}>
+            Download Update
+          </button>
+        )}
+        {status.state === 'downloaded' && (
+          <button className="btn btn-primary" onClick={handleInstall}>
+            Restart to Install
+          </button>
+        )}
+      </div>
+    </Dialog>
   );
 };

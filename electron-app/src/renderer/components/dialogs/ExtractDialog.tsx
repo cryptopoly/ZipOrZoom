@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useArchive, toErrorMessage } from '../../hooks/useArchive';
+import { Dialog } from '../Dialog';
 
 export const ExtractDialog: React.FC = () => {
   const setDialog = useArchive((s) => s.setDialog);
@@ -17,6 +18,7 @@ export const ExtractDialog: React.FC = () => {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
+  const [skipped, setSkipped] = useState<string[]>([]);
 
   const handleSelectDestination = useCallback(async () => {
     const folder = await window.api.selectFolder();
@@ -31,10 +33,15 @@ export const ExtractDialog: React.FC = () => {
 
     setError('');
     setStatus('');
+    setSkipped([]);
     setProgress(0);
     const prefs = await window.api.getPreferences().catch(() => null);
     if (prefs?.overwriteExisting && prefs.confirmBeforeOverwrite) {
-      const confirmed = window.confirm('Overwrite existing files in the extraction destination?');
+      const confirmed = await useArchive.getState().requestConfirm({
+        title: 'Overwrite files?',
+        message: 'Files in the destination with the same names will be replaced.',
+        confirmLabel: 'Overwrite',
+      });
       if (!confirmed) {
         return;
       }
@@ -46,13 +53,12 @@ export const ExtractDialog: React.FC = () => {
 
     setIsExtracting(true);
     try {
-      if (mode === 'selected' && selectedItems.size > 0) {
-        await extractSelected(destination);
-      } else {
-        await extractAll(destination);
-      }
+      const result = mode === 'selected' && selectedItems.size > 0
+        ? await extractSelected(destination)
+        : await extractAll(destination);
       setProgress(100);
-      setStatus('Extraction complete!');
+      setSkipped(result.skipped);
+      setStatus(result.skipped.length > 0 ? 'Extraction complete, with files kept' : 'Extraction complete!');
     } catch (err: unknown) {
       setProgress(0);
       setStatus('');
@@ -75,86 +81,94 @@ export const ExtractDialog: React.FC = () => {
   };
 
   return (
-    <div className="dialog-overlay" onClick={isExtracting ? undefined : close}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="dialog-header">
-          <span>Extract Archive</span>
-          <button className="close-btn" onClick={cancel}>{'\u2715'}</button>
+    <Dialog title="Extract Archive" onClose={cancel} closeOnOverlay={!isExtracting}>
+      <div className="dialog-body">
+        <div className="form-group">
+          <label className="form-label" htmlFor="extract-destination-folder">Destination Folder</label>
+          <div className="form-row">
+            <input id="extract-destination-folder"
+              type="text"
+              className="form-input flex-1"
+              value={destination}
+              readOnly
+              placeholder="Select destination..."
+            />
+            <button className="btn" onClick={handleSelectDestination}>Browse</button>
+          </div>
         </div>
 
-        <div className="dialog-body">
-          <div className="form-group">
-            <span className="form-label">Destination Folder</span>
-            <div className="form-row">
+        <div className="form-group">
+          <span className="form-label" id="extract-extract-mode">Extract Mode</span>
+          <div role="group" aria-labelledby="extract-extract-mode" style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+            <label>
               <input
-                type="text"
-                className="form-input flex-1"
-                value={destination}
-                readOnly
-                placeholder="Select destination..."
+                type="radio"
+                name="extractMode"
+                checked={mode === 'all'}
+                onChange={() => setMode('all')}
               />
-              <button className="btn" onClick={handleSelectDestination}>Browse</button>
-            </div>
+              Extract all files
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="extractMode"
+                checked={mode === 'selected'}
+                onChange={() => setMode('selected')}
+                disabled={selectedItems.size === 0}
+              />
+              Extract selected only ({selectedItems.size} item{selectedItems.size !== 1 ? 's' : ''})
+            </label>
           </div>
+        </div>
 
-          <div className="form-group">
-            <span className="form-label">Extract Mode</span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-              <label>
-                <input
-                  type="radio"
-                  name="extractMode"
-                  checked={mode === 'all'}
-                  onChange={() => setMode('all')}
-                />
-                Extract all files
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="extractMode"
-                  checked={mode === 'selected'}
-                  onChange={() => setMode('selected')}
-                  disabled={selectedItems.size === 0}
-                />
-                Extract selected only ({selectedItems.size} item{selectedItems.size !== 1 ? 's' : ''})
-              </label>
-            </div>
-          </div>
-
-          {(progress !== 0 || status) && (
-            <div className="form-group mt-8">
-              <div className="progress-bar" role="progressbar" aria-valuenow={progress >= 0 ? progress : undefined}>
-                {progress < 0 ? (
-                  <div className="progress-fill indeterminate" />
-                ) : (
-                  <div className="progress-fill" style={{ width: `${progress}%` }} />
-                )}
-              </div>
-              {status && (
-                <span className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
-                  {status}
-                </span>
+        {(progress !== 0 || status) && (
+          <div className="form-group mt-8">
+            <div className="progress-bar" role="progressbar" aria-valuenow={progress >= 0 ? progress : undefined}>
+              {progress < 0 ? (
+                <div className="progress-fill indeterminate" />
+              ) : (
+                <div className="progress-fill" style={{ width: `${progress}%` }} />
               )}
             </div>
-          )}
+            {status && (
+              <span className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                {status}
+              </span>
+            )}
+          </div>
+        )}
 
-          {error && (
-            <div className="dialog-error" role="alert">{error}</div>
-          )}
-        </div>
+        {skipped.length > 0 && (
+          <div className="dialog-warning" role="status">
+            <div>
+              {skipped.length} file{skipped.length === 1 ? '' : 's'} already existed and{' '}
+              {skipped.length === 1 ? 'was' : 'were'} not overwritten:
+            </div>
+            <ul className="dialog-warning-list">
+              {skipped.slice(0, 20).map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+            {skipped.length > 20 && <div>and {skipped.length - 20} more</div>}
+          </div>
+        )}
 
-        <div className="dialog-footer">
-          <button className="btn" onClick={cancel}>Cancel</button>
-          <button
-            className="btn btn-primary"
-            onClick={handleExtract}
-            disabled={isLoading || isExtracting || !destination}
-          >
-            {isExtracting ? 'Extracting...' : 'Extract'}
-          </button>
-        </div>
+        {error && (
+          <div className="dialog-error" role="alert">{error}</div>
+        )}
       </div>
-    </div>
+
+      <div className="dialog-footer">
+        <button className="btn" onClick={cancel}>Cancel</button>
+        <button
+          className="btn btn-primary"
+          onClick={handleExtract}
+          disabled={isLoading || isExtracting || !destination}
+        >
+          {isExtracting ? 'Extracting...' : 'Extract'}
+        </button>
+      </div>
+    </Dialog>
   );
 };
