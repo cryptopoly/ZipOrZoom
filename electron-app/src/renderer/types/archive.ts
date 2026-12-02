@@ -305,19 +305,6 @@ export interface WatchActivity {
 }
 
 // ---------------------------------------------------------------------------
-// Update Manifest
-// ---------------------------------------------------------------------------
-
-export interface UpdateManifest {
-  version: string;
-  build: number;
-  releaseNotes: string;
-  downloadURL: string;
-  sha256: string;
-  date: string; // ISO-8601
-}
-
-// ---------------------------------------------------------------------------
 // Archive Diff
 // ---------------------------------------------------------------------------
 

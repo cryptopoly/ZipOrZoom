@@ -76,6 +76,15 @@ export const App: React.FC = () => {
     window.api.getPreferences().then(loadPreferencesSnapshot).catch(() => {});
   }, [loadPreferencesSnapshot]);
 
+  // Show the update dialog when the background startup check finds an update.
+  useEffect(() => {
+    return window.api.onUpdateStatus((status) => {
+      if (status.state === 'available') {
+        setDialog('updateDialog', true);
+      }
+    });
+  }, [setDialog]);
+
   // Listen for files opened via OS (double-click, drag-drop onto app)
   useEffect(() => {
     const cleanup = window.api.onFileOpened((path: string) => {

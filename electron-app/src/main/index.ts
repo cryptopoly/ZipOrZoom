@@ -4,6 +4,8 @@ import { registerIpcHandlers } from './ipc';
 import { WatchFolderService } from './services/watchFolderService';
 import { ArchiveWorkflowService } from './services/archiveWorkflowService';
 import { killAllChildren } from './services/processRunner';
+import { AutoUpdateService } from './services/autoUpdateService';
+import { PreferencesStore } from './services/preferencesStore';
 import { isTrustedAppUrl, type AppUrlConfig } from './security';
 
 let mainWindow: BrowserWindow | null = null;
@@ -393,6 +395,7 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   flushPendingOpenPaths();
+  AutoUpdateService.scheduleStartupCheck(PreferencesStore.get().autoCheckUpdates);
 
   app.on('activate', () => {
     // On macOS, re-create window when dock icon is clicked and no windows open

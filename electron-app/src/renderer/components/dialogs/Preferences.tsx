@@ -12,7 +12,6 @@ const defaultPrefs: PreferencesType = {
   deleteArchiveAfterExtraction: false,
   preservePermissions: true,
   openAfterExtract: true,
-  updateServerURL: 'http://localhost:4040',
   autoCheckUpdates: true,
   theme: 'dark',
 };
@@ -235,15 +234,8 @@ export const Preferences: React.FC = () => {
               {/* Updates */}
               <fieldset style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 12 }}>
                 <legend style={{ fontSize: 12, fontWeight: 600, padding: '0 4px' }}>Updates</legend>
-                <div className="form-group">
-                  <label className="form-label">Update Server URL</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={prefs.updateServerURL}
-                    onChange={(e) => updatePref('updateServerURL', e.target.value)}
-                    placeholder="http://localhost:4040"
-                  />
+                <div className="text-muted" style={{ fontSize: 12 }}>
+                  Updates come from ZipOrZoom's GitHub releases.
                 </div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, marginTop: 8 }}>
                   <input

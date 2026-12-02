@@ -6,6 +6,15 @@ directories:
   output: release
   buildResources: build
 
+# Auto-update feed for electron-updater. Packaging never publishes (scripts pass
+# --publish never); the release workflow uploads the artifacts and latest*.yml files
+# to a draft GitHub release, and clients only see it once the draft is published.
+publish:
+  provider: github
+  owner: cryptopoly
+  repo: ZipOrZoom
+  releaseType: release
+
 files:
   - "dist/**/*"
   - "package.json"
@@ -125,11 +134,8 @@ linux:
 appImage:
   artifactName: "${productName}-${version}-${arch}.AppImage"
 
+# .deb installs update through the package manager, not electron-updater.
+# electron-builder's default depends (libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6,
+# xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0) apply. No tray icon, so no appindicator.
 deb:
-  depends:
-    - gconf2
-    - gconf-service
-    - libnotify4
-    - libappindicator1
-    - libxtst6
-    - libnss3
+  recommends: []

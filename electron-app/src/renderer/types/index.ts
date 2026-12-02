@@ -102,18 +102,17 @@ export interface Preferences {
   deleteArchiveAfterExtraction: boolean;
   preservePermissions: boolean;
   openAfterExtract: boolean;
-  updateServerURL: string;
   autoCheckUpdates: boolean;
   theme: 'dark' | 'light';
 }
 
-export interface UpdateInfo {
-  version: string;
-  releaseNotes: string;
-  downloadURL: string;
-  sha256?: string;
-  date?: string;
-  build?: number;
+/** Mirrors UpdateStatus in src/main/updateSupport.ts. */
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error' | 'unsupported';
+  version?: string;
+  releaseNotes?: string;
+  percent?: number;
+  message?: string;
 }
 
 export interface DuplicateGroup {
@@ -226,9 +225,10 @@ declare global {
       deletePreset: (id: string) => Promise<void>;
       getPreferences: () => Promise<Preferences>;
       savePreferences: (prefs: Partial<Preferences>) => Promise<void>;
-      checkForUpdates: () => Promise<UpdateInfo | null>;
-      downloadUpdate: (manifest: UpdateInfo) => Promise<string>;
-      installUpdate: () => Promise<void>;
+      getUpdateStatus: () => Promise<UpdateStatus>;
+      checkForUpdates: () => Promise<UpdateStatus>;
+      downloadUpdate: () => Promise<UpdateStatus>;
+      installUpdate: () => Promise<UpdateStatus>;
       selectFolder: () => Promise<string | null>;
       selectFiles: (filters?: { name: string; extensions: string[] }[]) => Promise<string[]>;
       selectArchive: () => Promise<string | null>;
@@ -241,7 +241,7 @@ declare global {
       setAsDefaultArchiveHandler: () => Promise<DefaultArchiveHandlerResult>;
       /** percent < 0 means indeterminate. */
       onProgress: (callback: (progress: { percent: number; message: string }) => void) => () => void;
-      onUpdateProgress: (callback: (progress: { percent: number; message: string }) => void) => () => void;
+      onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void;
       onFileOpened: (callback: (path: string) => void) => () => void;
       onMenuCommand: (callback: (command: string, payload?: unknown) => void) => () => void;
       onBenchmarkProgress: (callback: (progress: { currentTest: string }) => void) => () => void;

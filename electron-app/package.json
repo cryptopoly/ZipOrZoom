@@ -12,10 +12,10 @@
     "dev": "concurrently \"vite\" \"tsc -p tsconfig.main.json --watch\" \"electron .\"",
     "build": "npm run build:mac-helper && tsc -p tsconfig.main.json && vite build",
     "start": "electron .",
-    "package": "npm run build && node ./scripts/run-electron-builder.cjs",
-    "package:win": "npm run build && node ./scripts/run-electron-builder.cjs --win",
-    "package:linux": "npm run build && node ./scripts/run-electron-builder.cjs --linux",
-    "package:mac": "npm run build && node ./scripts/run-electron-builder.cjs --mac",
+    "package": "npm run build && node ./scripts/run-electron-builder.cjs --publish never",
+    "package:win": "npm run build && node ./scripts/run-electron-builder.cjs --win --publish never",
+    "package:linux": "npm run build && node ./scripts/run-electron-builder.cjs --linux --publish never",
+    "package:mac": "npm run build && node ./scripts/run-electron-builder.cjs --mac --publish never",
     "notarize:local": "bash ./scripts/notarize-local.sh",
     "smoke:matrix": "npm run build && node ./scripts/smoke-matrix.cjs",
     "test": "node -e \"require('fs').rmSync('.test-dist',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node --test \".test-dist/test/**/*.test.js\"",
@@ -35,6 +35,7 @@
   "dependencies": {
     "chokidar": "^3.6.0",
     "electron-store": "^8.1.0",
+    "electron-updater": "6.8.11",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "zustand": "^4.5.0"

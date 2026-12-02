@@ -19,7 +19,6 @@ export interface Preferences {
   deleteArchiveAfterExtraction: boolean;
   preservePermissions: boolean;
   openAfterExtract: boolean;
-  updateServerURL: string;
   autoCheckUpdates: boolean;
   theme: 'dark' | 'light';
 }
@@ -34,7 +33,6 @@ const DEFAULT_PREFERENCES: Preferences = {
   deleteArchiveAfterExtraction: false,
   preservePermissions: true,
   openAfterExtract: true,
-  updateServerURL: 'http://localhost:4040',
   autoCheckUpdates: true,
   theme: 'dark',
 };
@@ -72,9 +70,13 @@ function getStore(): PreferencesStoreInstance {
 
 export const PreferencesStore = {
   get(): Preferences {
+    // Drop the retired updateServerURL setting from older installs.
+    const { updateServerURL: _legacy, ...stored } = getStore().get(STORE_KEY, DEFAULT_PREFERENCES) as Preferences & {
+      updateServerURL?: string;
+    };
     return {
       ...DEFAULT_PREFERENCES,
-      ...getStore().get(STORE_KEY, DEFAULT_PREFERENCES),
+      ...stored,
     };
   },
 

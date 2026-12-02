@@ -5,7 +5,7 @@ import { ArchiveService } from './services/archiveService';
 import { HashService } from './services/hashService';
 import { DiffService } from './services/diffService';
 import { PresetStore } from './services/presetStore';
-import { UpdateService } from './services/updateService';
+import { AutoUpdateService } from './services/autoUpdateService';
 import { WatchFolderService } from './services/watchFolderService';
 import { RecentArchiveStore } from './services/recentArchiveStore';
 import { PreferencesStore } from './services/preferencesStore';
@@ -21,6 +21,7 @@ import { DuplicateDetectionService } from './services/duplicateDetectionService'
 import { DefaultArchiveHandlerService } from './services/defaultArchiveHandlerService';
 import { findTool, runWithOperation } from './services/processRunner';
 import { isLaunchablePath, isTrustedAppUrl, type AppUrlConfig } from './security';
+import { registerUpdateHandlers } from './updateSupport';
 import {
   detectFormat,
   FORMAT_DISPLAY_NAMES,
@@ -251,22 +252,7 @@ export function registerIpcHandlers(appUrls: AppUrlConfig): void {
   //  Update service
   // ──────────────────────────────────────────────────────────
 
-  handle('update:check', async (_event, serverURL: string) => {
-    return UpdateService.checkForUpdate(serverURL);
-  });
-
-  handle('update:download', async (event, manifest, _options) => {
-    return UpdateService.downloadUpdate(manifest, (fraction: number) => {
-      event.sender.send('update:progress', {
-        percent: Math.round(fraction * 100),
-        message: 'Downloading update',
-      });
-    });
-  });
-
-  handle('update:install', async () => {
-    await UpdateService.installDownloadedUpdate();
-  });
+  registerUpdateHandlers(handle, AutoUpdateService);
 
   // ──────────────────────────────────────────────────────────
   //  Watch Folders

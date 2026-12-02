@@ -194,19 +194,6 @@ export interface CompressionPreset {
 }
 
 // ──────────────────────────────────────────────────────────
-//  Update Manifest (matches Swift UpdateManifest)
-// ──────────────────────────────────────────────────────────
-
-export interface UpdateManifest {
-  version: string;
-  build: number;
-  releaseNotes: string;
-  downloadURL: string;
-  sha256: string;
-  date: string;
-}
-
-// ──────────────────────────────────────────────────────────
 //  Watch Rule (matches Swift WatchRule)
 // ──────────────────────────────────────────────────────────
 

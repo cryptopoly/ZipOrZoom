@@ -10,7 +10,6 @@ const defaultPrefs: Preferences = {
   extractToSubfolder: true,
   overwriteExisting: false,
   openAfterExtract: true,
-  updateServerURL: 'http://localhost:4040',
   autoCheckUpdates: true,
   theme: 'dark',
 };
