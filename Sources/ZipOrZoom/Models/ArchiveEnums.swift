@@ -96,9 +96,9 @@ enum HashAlgorithm: String, CaseIterable, Identifiable {
         switch self {
         case .crc32:  return "-scrcCRC32"
         case .crc64:  return "-scrcCRC64"
-        case .sha1:   return "-scrsSHA1"
-        case .sha256: return "-scrsSHA256"
-        case .blake2: return "-scrsBLAKE2"
+        case .sha1:   return "-scrcSHA1"
+        case .sha256: return "-scrcSHA256"
+        case .blake2: return "-scrcBLAKE2"
         }
     }
 }

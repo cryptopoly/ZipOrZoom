@@ -28,7 +28,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         WatchFolderService.shared.stopAll()
     }
 
+    /// Keep running after the last window closes so in-flight operations and
+    /// watch folders are not killed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        false
     }
 }

@@ -13,15 +13,16 @@ enum TarHandler {
         }
     }
 
-    /// For formats not natively supported by bsdtar, we use --use-compress-program
+    /// For formats not natively supported by bsdtar, we use --use-compress-program.
+    /// bsdtar runs the program as given, so it must include the decompress flag.
     private static func externalCompressor(for format: ArchiveFormat) -> String? {
         switch format {
         case .tarZst:
-            return ProcessRunner.findTool("zstd")?.path
+            return ProcessRunner.findTool("zstd").map { "\($0.path) -d" }
         case .tarBr:
-            return ProcessRunner.findTool("brotli")?.path
+            return ProcessRunner.findTool("brotli").map { "\($0.path) -d" }
         case .tarLz4:
-            return ProcessRunner.findTool("lz4")?.path
+            return ProcessRunner.findTool("lz4").map { "\($0.path) -d" }
         default:
             return nil
         }
@@ -141,7 +142,7 @@ enum TarHandler {
 
         if options.preservePermissions { args.append("-p") }
         if let selected = options.selectedPaths {
-            args += selected
+            args += ["--"] + selected
         }
 
         let result = try await ProcessRunner.run(executableURL: tarURL, arguments: args)
@@ -153,8 +154,7 @@ enum TarHandler {
     // MARK: - Create
 
     static func createArchive(at archiveURL: URL, from sources: [URL], format: ArchiveFormat, compressionLevel: Int = 6) async throws {
-        let parentDir = sources[0].deletingLastPathComponent()
-        let sourceNames = sources.map { $0.lastPathComponent }
+        let (parentDir, sourceNames) = SourcePaths.relativeToCommonParent(sources)
 
         // For external compressors or custom compression levels, create plain tar then compress
         if needsExternalCompressor(format) || (format != .tar && compressionLevel != 6) {
@@ -163,7 +163,7 @@ enum TarHandler {
             defer { try? FileManager.default.removeItem(at: tempTar) }
 
             var tarArgs = ["-c", "-f", tempTar.path]
-            tarArgs += ["-C", parentDir.path]
+            tarArgs += ["-C", parentDir.path, "--"]
             tarArgs += sourceNames
 
             let tarResult = try await ProcessRunner.run(executableURL: tarURL, arguments: tarArgs)
@@ -177,7 +177,7 @@ enum TarHandler {
             if let flag = compressionFlag(for: format) {
                 args.insert(flag, at: 0)
             }
-            args += ["-C", parentDir.path]
+            args += ["-C", parentDir.path, "--"]
             args += sourceNames
 
             let result = try await ProcessRunner.run(executableURL: tarURL, arguments: args)
@@ -200,14 +200,14 @@ enum TarHandler {
             guard let toolURL = ProcessRunner.findTool(builtinName) else {
                 throw ArchiveError.toolNotFound(builtinName)
             }
-            let result = try await ProcessRunner.runRaw(
+            let result = try await ProcessRunner.runToFile(
                 executableURL: toolURL,
-                arguments: ["-\(level)", "-c", tarFile.path]
+                arguments: ["-\(level)", "-c", tarFile.path],
+                outputURL: output
             )
             guard result.succeeded else {
                 throw ArchiveError.creationFailed(result.stderr)
             }
-            try result.stdoutData.write(to: output)
             return
         }
 
@@ -227,11 +227,10 @@ enum TarHandler {
             args = ["-\(level)", "-c", tarFile.path]
         }
 
-        let result = try await ProcessRunner.runRaw(executableURL: toolURL, arguments: args)
+        let result = try await ProcessRunner.runToFile(executableURL: toolURL, arguments: args, outputURL: output)
         guard result.succeeded else {
             throw ArchiveError.creationFailed(result.stderr)
         }
-        try result.stdoutData.write(to: output)
     }
 
     // MARK: - Test
