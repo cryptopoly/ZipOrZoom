@@ -19,6 +19,8 @@ export interface ListingIndex<T extends ListItem = ListItem> {
   children: Map<string, T[]>;
   /** Every file, for the flat view. */
   files: T[];
+  /** Natural name order of every item, so sorting a folder compares numbers, not strings. */
+  nameRank: Map<T, number>;
 }
 
 export function parentPath(path: string): string {
@@ -38,7 +40,7 @@ export function buildListingIndex<T extends ListItem>(items: T[]): ListingIndex<
     if (bucket) bucket.push(item);
     else children.set(parent, [item]);
   }
-  return { children, files };
+  return { children, files, nameRank: rankByName(items) };
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -48,6 +50,14 @@ export function compareNames(a: string, b: string): number {
   return collator.compare(a, b);
 }
 
+/** Collate every name once; later sorts reuse the rank. */
+export function rankByName<T extends ListItem>(items: T[]): Map<T, number> {
+  const ordered = [...items].sort((a, b) => compareNames(a.name, b.name));
+  const rank = new Map<T, number>();
+  ordered.forEach((item, index) => rank.set(item, index));
+  return rank;
+}
+
 function toTime(value: string): number {
   if (!value) return Number.NEGATIVE_INFINITY;
   const time = Date.parse(value);
@@ -55,11 +65,17 @@ function toTime(value: string): number {
 }
 
 /** Folders first (in both directions), then by field (names naturally, dates as dates), ties by name. Returns a new array. */
-export function sortItems<T extends ListItem>(items: T[], field: SortField, direction: SortDirection): T[] {
+export function sortItems<T extends ListItem>(
+  items: T[],
+  field: SortField,
+  direction: SortDirection,
+  nameRank: Map<T, number> = rankByName(items)
+): T[] {
   const sign = direction === 'asc' ? 1 : -1;
-  // Decorate once so the comparator does no parsing.
+  // Decorate once so the comparator does no parsing or collation.
   const keyed = items.map((item) => ({
     item,
+    rank: nameRank.get(item) ?? 0,
     key:
       field === 'modified' ? toTime(item.modified)
         : field === 'size' ? item.size
@@ -71,7 +87,7 @@ export function sortItems<T extends ListItem>(items: T[], field: SortField, dire
     if (a.item.isDirectory !== b.item.isDirectory) return a.item.isDirectory ? -1 : 1; // unsigned
     let cmp = 0;
     if (field !== 'name') cmp = a.key === b.key ? 0 : a.key < b.key ? -1 : 1;
-    if (cmp === 0) cmp = compareNames(a.item.name, b.item.name);
+    if (cmp === 0) cmp = a.rank - b.rank;
     return cmp * sign;
   });
   return keyed.map((entry) => entry.item);
@@ -95,7 +111,7 @@ export function displayedItems<T extends ListItem>(
   direction: SortDirection
 ): T[] {
   const base = flat ? index.files : index.children.get(currentPath.replace(/\/+$/, '')) ?? [];
-  return sortItems(filterItems(base, query, showHidden), field, direction);
+  return sortItems(filterItems(base, query, showHidden), field, direction, index.nameRank);
 }
 
 export interface RowRange {
