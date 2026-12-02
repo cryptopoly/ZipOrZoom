@@ -7,7 +7,7 @@ import { FORMAT_EXTENSIONS, detectFormat, type ArchiveFormat } from './types';
 import { ZipHandler } from './zipHandler';
 import { RarHandler } from './rarHandler';
 import { normalizeSelectedArchiveEntryPaths } from './archivePathSafety';
-import { safePathOperand } from './archiveSourceContext';
+import { safePathOperand, escapeGlobPattern } from './archiveSourceContext';
 
 export interface ToolStatusEntry {
   installed: boolean;
@@ -96,8 +96,8 @@ export const ArchiveWorkflowService = {
 
     let result;
     if (zipPath) {
-      // -nw: entry names are literal, never wildcards
-      result = await run(zipPath, ['-d', '-nw', safePathOperand(archivePath), '--', ...normalizedItems]);
+      // Escape wildcards: zip's -nw is ignored for -d when no such file exists on disk
+      result = await run(zipPath, ['-d', safePathOperand(archivePath), '--', ...normalizedItems.map(escapeGlobPattern)]);
     } else {
       const sevenZipPath = getSevenZipPath();
       if (!sevenZipPath) {
