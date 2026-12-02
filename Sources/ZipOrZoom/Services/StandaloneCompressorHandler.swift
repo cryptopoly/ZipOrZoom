@@ -66,11 +66,10 @@ enum StandaloneCompressorHandler {
             throw ArchiveError.unsupportedFormat
         }
 
-        let result = try await ProcessRunner.runRaw(executableURL: toolURL, arguments: args)
+        let result = try await ProcessRunner.runToFile(executableURL: toolURL, arguments: args, outputURL: outputURL)
         guard result.succeeded else {
             throw ArchiveError.extractionFailed(result.stderr)
         }
-        try result.stdoutData.write(to: outputURL)
     }
 
     // MARK: - Compress
@@ -105,11 +104,10 @@ enum StandaloneCompressorHandler {
             throw ArchiveError.unsupportedFormat
         }
 
-        let result = try await ProcessRunner.runRaw(executableURL: toolURL, arguments: args)
+        let result = try await ProcessRunner.runToFile(executableURL: toolURL, arguments: args, outputURL: outputURL)
         guard result.succeeded else {
             throw ArchiveError.creationFailed(result.stderr)
         }
-        try result.stdoutData.write(to: outputURL)
         return outputURL
     }
 

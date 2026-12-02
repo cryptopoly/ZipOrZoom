@@ -31,14 +31,14 @@ enum SplitArchiveService {
         let catURL = URL(fileURLWithPath: "/bin/cat")
         let sortedParts = parts.sorted { $0.lastPathComponent < $1.lastPathComponent }
 
-        let result = try await ProcessRunner.runRaw(
+        let result = try await ProcessRunner.runToFile(
             executableURL: catURL,
-            arguments: sortedParts.map { $0.path }
+            arguments: sortedParts.map { $0.path },
+            outputURL: outputURL
         )
         guard result.succeeded else {
             throw ArchiveError.splitFailed(result.stderr)
         }
-        try result.stdoutData.write(to: outputURL)
     }
 
     /// Parse split size string like "10 MB" into bytes

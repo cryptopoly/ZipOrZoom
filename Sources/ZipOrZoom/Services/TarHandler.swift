@@ -200,14 +200,14 @@ enum TarHandler {
             guard let toolURL = ProcessRunner.findTool(builtinName) else {
                 throw ArchiveError.toolNotFound(builtinName)
             }
-            let result = try await ProcessRunner.runRaw(
+            let result = try await ProcessRunner.runToFile(
                 executableURL: toolURL,
-                arguments: ["-\(level)", "-c", tarFile.path]
+                arguments: ["-\(level)", "-c", tarFile.path],
+                outputURL: output
             )
             guard result.succeeded else {
                 throw ArchiveError.creationFailed(result.stderr)
             }
-            try result.stdoutData.write(to: output)
             return
         }
 
@@ -227,11 +227,10 @@ enum TarHandler {
             args = ["-\(level)", "-c", tarFile.path]
         }
 
-        let result = try await ProcessRunner.runRaw(executableURL: toolURL, arguments: args)
+        let result = try await ProcessRunner.runToFile(executableURL: toolURL, arguments: args, outputURL: output)
         guard result.succeeded else {
             throw ArchiveError.creationFailed(result.stderr)
         }
-        try result.stdoutData.write(to: output)
     }
 
     // MARK: - Test
