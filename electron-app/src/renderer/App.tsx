@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { useArchive } from './hooks/useArchive';
+import { useArchive, type CreateDialogDraft } from './hooks/useArchive';
 import { Toolbar } from './components/Toolbar';
 import { AddressBar } from './components/AddressBar';
 import { FileList } from './components/FileList';
@@ -97,7 +97,8 @@ export const App: React.FC = () => {
     const cleanup = window.api.onMenuCommand((command, payload) => {
       switch (command) {
         case 'newArchive':
-          openCreateDialogWithDraft();
+          // From the Finder menu: main sends the confirmed selection as a draft.
+          openCreateDialogWithDraft(toFinderCreateDraft(payload));
           break;
         case 'addToCurrentArchive':
           if (archiveURL && archiveInfo) {
@@ -282,3 +283,14 @@ export const App: React.FC = () => {
     </>
   );
 };
+
+function toFinderCreateDraft(payload: unknown): CreateDialogDraft | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const { files, destination, archiveName } = payload as Record<string, unknown>;
+  if (!Array.isArray(files) || !files.every((file) => typeof file === 'string')) return undefined;
+  return {
+    files: files as string[],
+    destination: typeof destination === 'string' ? destination : undefined,
+    archiveName: typeof archiveName === 'string' ? archiveName : undefined,
+  };
+}
