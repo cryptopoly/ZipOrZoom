@@ -2,196 +2,139 @@
 
 # ZipOrZoom 📦
 
-### The Modern Archive Manager for macOS, Windows, and Linux
+### An open-source archive manager for macOS, Windows, and Linux
 
-**Fast, native archive creation and extraction — ZIP, RAR, 7-Zip, TAR, and more — with batch operations, watch folders, split volumes, checksums, and Finder integration.**
+**Create and extract ZIP, 7-Zip, RAR, and TAR-family archives, with batch operations, watch folders, split volumes, and checksums.**
 
 [![Download Latest](https://img.shields.io/github/v/release/cryptopoly/ZipOrZoom?label=Download&color=7c3aed)](https://github.com/cryptopoly/ZipOrZoom/releases/latest)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-3b82f6)](https://github.com/cryptopoly/ZipOrZoom/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-brightgreen)](#license)
 
-[**🚀 Download Now**](https://github.com/cryptopoly/ZipOrZoom/releases/latest) · [**🐛 Report Issues**](https://github.com/cryptopoly/ZipOrZoom/issues) · [**⭐ Star This Repo**](https://github.com/cryptopoly/ZipOrZoom)
+[**Download**](https://github.com/cryptopoly/ZipOrZoom/releases/latest) · [**Report Issues**](https://github.com/cryptopoly/ZipOrZoom/issues)
 
 </div>
 
 ---
 
-> **🛠️ Built with** Swift + SwiftUI for the native macOS app, and Electron + React + TypeScript for the cross-platform build.
-> Open source. Free forever. No accounts, no telemetry, no cloud dependency.
+> **Status:** early development (Electron app v0.2.0). Expect rough edges. The Electron app (Electron + React + TypeScript) is the product on macOS, Windows, and Linux.
+> A separate native Swift app exists in this repo but is in development and **not released**.
 
 ---
 
 ## What is ZipOrZoom?
 
-ZipOrZoom is a **free, open-source archive manager** that replaces Archive Utility, The Unarchiver, 7-Zip, and WinRAR with a single, fast, modern app. It ships as a native SwiftUI application on macOS and as a cross-platform Electron build on Windows and Linux — same features, same keyboard shortcuts, same keyboard-first workflow.
+ZipOrZoom is a free, open-source archive manager built with Electron. It is a front end for command-line archive tools plus some built-in handling for ZIP and TAR.
 
-### The Problem
-
-- 📦 **Built-in OS archivers are slow, limited, and silent** — no progress, no ratio preview, no RAR support
-- 🧩 **Power tools are fragmented** — 7-Zip on Windows, Keka on macOS, unzip on Linux; none cover every format
-- 🔁 **No automation** — batch jobs, watch folders, and repeatable recipes don't exist in most GUI tools
-- 🕵️ **No visibility** — was the archive built correctly? Is it corrupt? What changed between two versions?
-
-### The Solution
-
-- ✅ **Ten-plus formats, one app** — ZIP, RAR, 7z, TAR, GZ, BZ2, XZ, ZSTD, LZ4, SFX, ISO, CAB
-- ✅ **Batch operations & recipes** — save any workflow as a replayable one-click recipe
-- ✅ **Watch folders** — drop a file in, ZipOrZoom compresses, renames, and moves it for you
-- ✅ **Built-in checksums** — MD5, SHA-1, SHA-256, SHA-512, xxHash — verify every archive before and after
-- ✅ **Split & join** — break huge archives into multi-part volumes; rejoin with or without ZipOrZoom
-- ✅ **Self-extracting archives** — ship a single double-clickable binary for macOS, Windows, or Linux
-- ✅ **Archive diff & versioning** — see what changed, roll back without rebuilding
-- ✅ **Benchmark & estimator** — compare formats on your own files before you commit
-- ✅ **Finder + Quick Look integration** on macOS — right-click to compress, preview archives inline
-- ✅ **Local-first** — files never leave your machine; the only network call is an optional update check
+- **Formats** — ZIP, 7z, RAR, TAR, TAR.GZ / BZ2 / XZ / ZST / BR / LZ4, and single-file GZ / BZ2 / XZ / ZST / BR / LZ4
+- **Batch operations** — run an operation over many files at once
+- **Compression presets** — save and reuse compression settings
+- **Watch folders** — files that land in a watched folder are archived automatically (format, level and destination are set per folder)
+- **Checksums** — MD5, SHA-1, SHA-256, SHA-512, CRC32
+- **Split & join** — split an archive into `.part001`, `.part002`, ... pieces and join them again
+- **Self-extracting archives** — see the caveats below
+- **Archive diff** — list entries added, removed, or modified between two archives
+- **Archive versions** — find other versions of an archive in the same folder (by name)
+- **Benchmark & estimator** — compare formats on your own files
+- **Health dashboard** and **duplicate detection** (same size, then content sample)
+- **Local-first** — no accounts and no telemetry. The only network call is the optional update check.
 
 ---
 
-## ⚡ Quick Install
+## Quick Install
 
-### Download Pre-Built Release (Recommended)
-
-**[📥 Download the latest release](https://github.com/cryptopoly/ZipOrZoom/releases/latest)**
+**[Download the latest release](https://github.com/cryptopoly/ZipOrZoom/releases/latest)**, then check [Requirements](#requirements) for the external tools you may need.
 
 | Platform | File | Notes |
 |----------|------|-------|
-| 🍎 **macOS (Apple Silicon)** | `.dmg` (arm64) | Drag to Applications · Signed & notarized |
-| 🍎 **macOS (Intel)** | `.dmg` (x64) | Drag to Applications · Signed & notarized |
-| 🐧 **Linux (x64)** | `.AppImage` · `.deb` · `.rpm` | AppImage needs `chmod +x` |
-| 🐧 **Linux (ARM64)** | `.deb` (arm64) | `sudo dpkg -i` |
-| 🪟 **Windows (x64)** | `.exe` (NSIS installer) | Code-signed installer |
+| **macOS (Apple Silicon, Intel)** | `.dmg` / `.zip` | Separate arm64 and x64 builds. The release workflow signs and notarizes when Apple credentials are set. |
+| **Windows (x64, ia32)** | `.exe` (NSIS installer), portable `.exe` (x64) | Not code-signed, so SmartScreen will warn |
+| **Linux (x64, ARM64)** | `.AppImage`, `.deb` | AppImage needs `chmod +x` |
+
+The native Swift macOS app is not part of releases. It is being reduced to a Finder right-click / Quick Look extension host, which is not shipped yet.
 
 ---
 
-## 🎯 Features
+## Requirements
 
-### 📦 Multi-Format Support
-Read and write every major archive and compression format with smart defaults and correct Unicode handling across platforms.
+ZipOrZoom calls external tools for some formats. **They are not bundled yet**; bundling 7-Zip is planned (no date). Install what you need:
+
+| Need | Tool | macOS | Windows | Linux |
+|------|------|-------|---------|-------|
+| 7z archives, encrypted ZIP (AES-256) | 7-Zip (`7zz` or `7z`) | `brew install 7zip` | `winget install 7zip.7zip` | `sudo apt install 7zip` (or `p7zip-full`) |
+| Read RAR | `unrar` | `brew install unrar` | WinRAR / `unrar` | `sudo apt install unrar` |
+| Create RAR | `rar` | `brew install rar` | WinRAR | `sudo apt install rar` |
+| zstd / lz4 / brotli TAR and single files | `zstd`, `lz4`, `brotli` | `brew install zstd lz4 brotli` | not tested | `sudo apt install zstd lz4 brotli` |
+
+- **RAR creation needs the proprietary `rar` tool, which requires a paid RAR/WinRAR licence.** Without it you can still read RAR files.
+- Plain ZIP and TAR (gzip, bzip2, xz) use the system `zip`/`unzip`/`tar`. These ship with macOS and most Linux distributions; Windows support has not been verified.
+- Package names vary by distribution; the Linux and Windows commands above are hints, not tested install instructions.
+
+---
+
+## Features
+
+### Formats
 
 | Format | Read | Write | Notes |
 |--------|------|-------|-------|
-| ZIP | ✅ | ✅ | AES-256 encryption |
-| 7-Zip | ✅ | ✅ | Ultra / solid / encrypted |
-| RAR | ✅ | ✅ | RAR5, solid, recovery records |
-| TAR | ✅ | ✅ | Streaming, no tmp files |
-| GZ / BZ2 / XZ | ✅ | ✅ | Full GNU compatibility |
-| ZSTD / LZ4 | ✅ | ✅ | Modern fast compression |
-| SFX | — | ✅ | Cross-OS self-extractors |
-| ISO / CAB | ✅ | — | Read-only |
+| ZIP | yes | yes | Password-protected ZIP is AES-256 and needs 7-Zip |
+| 7-Zip | yes | yes | Needs 7-Zip. Solid option; password also encrypts file names |
+| RAR | yes | yes | Needs `unrar` to read, `rar` to write (paid licence). Solid and recovery-record options |
+| TAR | yes | yes | Also TAR.GZ / BZ2 / XZ / ZST / BR / LZ4 |
+| GZ / BZ2 / XZ / ZST / BR / LZ4 | yes | yes | Single-file compression |
+| SFX | no | yes | See below |
 
-### 🎬 Batch Operations & Recipes
-Save any workflow as a reusable recipe — format, preset, destination, naming rules, and post-actions. Replay against thousands of files in one click.
+ISO and CAB are not supported.
 
-```
-recipe: nightly-backup → 7z · ultra · split 1 GB · sha-256 · move to NAS
-```
+### Watch Folders
+Point ZipOrZoom at a folder. Files that land there are archived using that folder's rule (output format, compression level, destination). Waits for a file to stop changing (about 2 seconds) before archiving.
 
-Recipes support variable substitution, conditional steps, retries, and per-step notifications. Export as `.zozrecipe` to share with your team.
+### Checksums
+MD5, SHA-1, SHA-256, SHA-512, and CRC32 for any file. No sidecar files are written.
 
-### 👁️ Watch Folders
-Point ZipOrZoom at any folder on disk. Every file that lands there gets compressed, renamed, checksummed, and moved according to your rules. Great for screenshot archives, build outputs, and log rotation.
+### Split & Join
+Split an archive into fixed-size pieces named `<archive>.part001`, `.part002`, and so on, and join them back. This is a plain byte split, not a native multi-volume ZIP/7z/RAR set.
 
-- File stability detection (waits until copies finish)
-- Per-folder rule configuration
-- Ignore patterns for temp files and system metadata
-- Notifications on completion or failure
+### Self-Extracting Archives
+Works from ZIP archives only.
 
-### 🔐 Integrity & Checksums
-Verify archive integrity before and after compression. Every format supports:
+- **Windows:** a 7-Zip `.exe` self-extractor (needs 7-Zip to create)
+- **macOS / Linux:** a `.sh` shell script that needs `bash` and `unzip` on the recipient's machine. It is not a double-clickable binary.
 
-- **MD5 / SHA-1 / SHA-256 / SHA-512** — standard digests
-- **xxHash** — ultra-fast 64-bit hash for large files
-- **Per-file hashes inside the archive** — detect corruption at the entry level
-- **Digest stamps** — optionally emit `.sha256` sidecar files for every outgoing archive
+### Archive Diff
+Compares two archives by entry path and shows added, removed, and modified entries. There is no rename detection and no rollback.
 
-### ✂️ Split & Join
-Break massive archives into neat multi-part volumes for email, cloud, or USB. Rejoin them anywhere — the join tool works on any volume set, whether ZipOrZoom created it or not.
-
-- Configurable split sizes (KB / MB / GB / custom)
-- Cross-platform volume naming (`.001`, `.z01`, `.part01.rar`)
-- Recovery-record support for RAR5 multi-volume sets
-
-### 🚀 Self-Extracting Archives
-Ship an archive as a single double-clickable executable for macOS, Windows, or Linux. No recipient install required — just run the file.
-
-### 📊 Benchmark & Compression Estimator
-Compare formats on your own files before you commit. See real-world speed, ratio, and CPU cost side-by-side on your hardware — no guessing.
-
-### 🔀 Archive Diff & Versioning
-Compare two archives to see exactly what changed — added, removed, modified, renamed. Maintain a local version history so you can roll back an archive without rebuilding it.
-
-```
-+ 12 added   ~ 3 modified   − 1 removed
-```
-
-### 🩺 Health Dashboard
-Scan your archive library for corruption, duplicates, password failures, or orphaned split volumes — all in one view. Run it nightly to catch silent rot before you need a backup.
-
-### 🧬 Duplicate Detection
-Spot duplicate files across archives before you compress. By name, size, or content hash — your call. Saves storage and keeps archives lean.
-
-### 🔒 Encryption
-- **AES-256** for ZIP and 7z (SHA-256 key derivation on 7z)
-- **RAR5 encrypted headers** for RAR writes
-- **OS keychain integration** — optionally remember passwords in macOS Keychain, Windows Credential Manager, or libsecret
-
-### 🍎 macOS-Native Integrations
-- **Finder extension** — right-click any file or folder to compress; right-click any archive to extract
-- **Quick Look extension** — preview archive contents inline in Finder without opening the app
-- **Shortcuts support** — drive ZipOrZoom from Siri Shortcuts and automations
-- **Universal binary** — native performance on Apple Silicon and Intel
-
-### 🔌 Format Plugins
-Power users can add custom format handlers via the `FormatPluginManager`. Drop a plugin bundle in, restart, and your format becomes first-class inside the app.
+### Encryption
+- **ZIP:** AES-256 via 7-Zip
+- **7z:** password with encrypted file names (`-mhe=on`)
+- **RAR:** password via the `rar` tool
+- Passwords are not stored. There is no keychain integration.
 
 ---
 
-## 🛠️ Building from Source
-
-### Native macOS App (Swift)
-
-Requires Swift 5.9+ and macOS 13+.
-
-```bash
-# Debug build
-./build-app.sh
-
-# Optimised build
-./build-app.sh --release
-
-# Build and install to /Applications
-./build-app.sh --install
-
-# Run without installing
-open ZipOrZoom.app
-```
-
-The build script compiles via Swift Package Manager, creates the `.app` bundle, generates the app icon, builds the Quick Look extension, and ad-hoc code-signs everything.
-
-### Electron App (Cross-Platform)
+## Building from Source
 
 ```bash
 cd electron-app
 npm install
-```
-
-#### Development
-
-```bash
 npm run dev       # Dev mode with live reload
 npm run start     # Run the built app
 ```
 
-#### Package for Distribution
+### Package for Distribution
 
 ```bash
 npm run package          # Current platform
-npm run package:mac      # macOS (signed + notarized if creds are set)
+npm run package:mac      # macOS (notarized if Apple credentials are set)
 npm run package:win      # Windows
-npm run package:linux    # Linux (AppImage + .deb + .rpm)
+npm run package:linux    # Linux (AppImage + .deb)
 ```
 
 Output is written to `electron-app/release/`.
+
+### Native Swift App (in development, not released)
+
+An experimental SwiftUI app lives in `Sources/`, `FinderExtension/`, and `QuickLookExtension/`. It needs Swift 5.9+ and macOS 13+. `./build-app.sh` builds an ad-hoc-signed `.app` for local testing only (no notarization). The Finder extension, Quick Look preview, and Shortcuts integration do not work yet.
 
 ### Release Workflow
 
@@ -249,7 +192,9 @@ npm run notarize:local -- release/ZipOrZoom-0.1.0-arm64.dmg
 
 ---
 
-## 🐛 Troubleshooting
+---
+
+## Troubleshooting
 
 ### macOS: "App is damaged and can't be opened"
 ```bash
@@ -266,72 +211,60 @@ chmod +x ZipOrZoom-*.AppImage
 Click **More info → Run anyway**.
 
 ### RAR archives fail to extract
-Some RAR archives use proprietary extensions (RAR5 encrypted headers, obfuscation). Make sure you're on the latest ZipOrZoom release — RAR support is updated with each version.
+Install `unrar` (see [Requirements](#requirements)). Password-protected RAR archives with encrypted file names may not list correctly with some `unrar` versions; this is a known issue.
 
 ---
 
-## 🏗️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 |-------|------------|
-| macOS app | Swift 5.9+, SwiftUI, Swift Package Manager |
-| macOS Finder extension | FinderSync API |
-| macOS Quick Look | QuickLookThumbnailing / Quick Look Preview |
-| Cross-platform app | Electron 28 |
-| UI framework | React 18 |
-| Language | TypeScript (end-to-end) |
+| App | Electron, React 18, TypeScript |
 | State management | Zustand |
 | File watching | chokidar |
 | Persistence | electron-store |
 | Build & HMR | Vite |
 | Packaging | electron-builder |
+| Native macOS app (in development) | Swift 5.9+, SwiftUI, Swift Package Manager |
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
-Sources/ZipOrZoom/          # Native macOS app (Swift)
-  AppDelegate.swift
-  ZipOrZoomApp.swift
-  Models/                   # ArchiveFormat, ArchiveItem, ArchiveOptions, …
-  ViewModels/
-  Views/
-  Services/                 # ArchiveService, BatchOperationService,
-                            # WatchFolderService, HashChecksumService, …
-  Intents/                  # Siri Shortcuts integration
-
-FinderExtension/            # Finder context-menu extension
-QuickLookExtension/         # Quick Look archive previews
-Package.swift               # Swift Package Manager manifest
-ZipOrZoom.entitlements
-build-app.sh                # Build + sign + notarize script
-
-electron-app/               # Cross-platform Electron build
+electron-app/               # The app
   src/
-    main/                   # Main process — IPC, archive ops, watchers
+    main/                   # Main process: IPC, archive ops, watchers
     preload/                # Context bridge
     renderer/               # React UI
   scripts/                  # Packaging and notarization helpers
   electron-builder.yml
-  env.local.example
 
-.github/workflows/          # CI + release workflows
+Sources/ZipOrZoom/          # Native macOS app (Swift, in development)
+FinderExtension/            # Finder extension (not working yet)
+QuickLookExtension/         # Quick Look extension (not working yet)
+Package.swift
+build-app.sh                # Local ad-hoc-signed build of the Swift app
+
+.github/workflows/
+  release.yml               # Tag-triggered release build
 ```
 
 ---
 
-## 💻 System Requirements
+## System Requirements
 
 | Platform | Minimum Version |
 |----------|----------------|
-| **macOS** | 13 Ventura or later (Apple Silicon or Intel) |
-| **Linux** | glibc 2.28+ (Ubuntu 20.04+ / Debian 10+ / Fedora 36+) |
-| **Windows** | Windows 10 or later, x64 |
+| **macOS** | 13 Ventura or later |
+| **Linux** | A distribution that runs Electron; the `.deb` depends on some older packages (`gconf2`, `libappindicator1`) that newer distributions no longer ship, so prefer the AppImage there |
+| **Windows** | Windows 10 or later |
+
+Minimum OS versions are not tested per release; these are the current best guess.
 
 ---
 
-## ❤️ Support ZipOrZoom
+## Support ZipOrZoom
 
 ZipOrZoom is free, open source, and built independently. If it saves you time or makes your workflow better, consider supporting development:
 
@@ -343,7 +276,7 @@ ZipOrZoom is free, open source, and built independently. If it saves you time or
 
 ---
 
-## 📜 License
+## License
 
 This project is licensed under the [MIT License](LICENSE).
 
