@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ArchiveService } from '../src/main/services/archiveService';
 import type { ArchiveFormat } from '../src/main/services/types';
-import { exec, listFiles, needs, needsSevenZip, systemTar, tempDir, tool, windowsTarUnicode, writeRawZip, writeTree } from './helpers';
+import { exec, listFiles, needs, needsSevenZip, systemTar, tempDir, tool, writeRawZip, writeTree } from './helpers';
 
 const extractOpts = (destination: string, extra: Record<string, unknown> = {}) => ({
   destination,
@@ -82,8 +82,8 @@ const UNICODE_FILES = {
 
 const unicodeCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
   { format: 'zip', ext: 'zip', skip: needs('zip', 'unzip') },
-  { format: 'tar', ext: 'tar', skip: windowsTarUnicode },
-  { format: 'tarGz', ext: 'tar.gz', skip: windowsTarUnicode },
+  { format: 'tar', ext: 'tar', skip: false },
+  { format: 'tarGz', ext: 'tar.gz', skip: false },
   { format: 'sevenZip', ext: '7z', skip: needsSevenZip() },
   { format: 'rar', ext: 'rar', skip: needs('rar') },
 ];

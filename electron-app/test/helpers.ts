@@ -25,14 +25,6 @@ export function systemTar(): string {
     : '/usr/bin/tar';
 }
 
-/**
- * Windows tar.exe (bsdtar) exits with an access violation when it archives
- * files with non-ASCII names, so tar creation with such names cannot pass there.
- */
-export const windowsTarUnicode: string | false = process.platform === 'win32'
-  ? 'skipped: Windows tar.exe crashes archiving non-ASCII file names'
-  : false;
-
 /** node:test `skip` value: false when every tool exists, otherwise a clear message. */
 export function needs(...names: string[]): string | false {
   const missing = names.filter((name) => !tool(name));
@@ -45,6 +37,11 @@ export function sevenZip(): string | null {
 
 export function needsSevenZip(): string | false {
   return sevenZip() ? false : 'skipped: missing tool 7zz/7z';
+}
+
+/** Like `needs` for gzip, bzip2 or xz: Windows uses the bundled 7-Zip instead. */
+export function needsCompressor(name: 'gzip' | 'bzip2' | 'xz'): string | false {
+  return process.platform === 'win32' ? needsSevenZip() : needs(name);
 }
 
 /** Fresh temp dir, removed when the process exits. */
