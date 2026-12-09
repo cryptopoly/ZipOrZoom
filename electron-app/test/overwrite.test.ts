@@ -6,7 +6,7 @@ import * as path from 'path';
 import { ArchiveService } from '../src/main/services/archiveService';
 import { SkippedExistingFilesError } from '../src/main/services/processError';
 import type { ArchiveFormat } from '../src/main/services/types';
-import { needs, needsSevenZip, tempDir, writeTree } from './helpers';
+import { needs, needsCompressor, needsSevenZip, tempDir, writeTree } from './helpers';
 
 const cases: Array<{ name: string; format: ArchiveFormat; ext: string; password?: string; skip: string | false; reportsSkipped?: boolean }> = [
   { name: 'zip', format: 'zip', ext: 'zip', skip: needs('zip', 'unzip'), reportsSkipped: true },
@@ -54,11 +54,11 @@ for (const { name, format, ext, password, skip, reportsSkipped } of cases) {
   });
 }
 
-for (const { format, toolName } of [
-  { format: 'gz' as ArchiveFormat, toolName: 'gzip' },
-  { format: 'zst' as ArchiveFormat, toolName: 'zstd' },
+for (const { format, skip } of [
+  { format: 'gz' as ArchiveFormat, skip: needsCompressor('gzip') },
+  { format: 'zst' as ArchiveFormat, skip: needs('zstd') },
 ]) {
-  test(`${format}: overwriteExisting:false refuses to replace the output file`, { skip: needs(toolName) }, async () => {
+  test(`${format}: overwriteExisting:false refuses to replace the output file`, { skip }, async () => {
     const root = tempDir();
     const src = path.join(root, 'data.txt');
     fs.writeFileSync(src, 'original');

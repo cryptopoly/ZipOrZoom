@@ -39,6 +39,15 @@ export class SkippedExistingFilesError extends Error {
   }
 }
 
+/** The format cannot be handled on this platform (e.g. brotli on Windows). */
+export class UnsupportedFormatError extends Error {
+  readonly code = 'unsupportedFormat';
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsupportedFormatError';
+  }
+}
+
 /** A password was supplied but the tool rejected it. */
 export class IncorrectPasswordError extends Error {
   readonly code = 'incorrectPassword';

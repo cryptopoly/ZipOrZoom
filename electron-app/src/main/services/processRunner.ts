@@ -337,18 +337,20 @@ export interface PipedProcessResult extends ProcessResult {
  * Run `producer | consumer`: producer stdout streams into consumer stdin.
  * Both children are tracked for cancellation. `stdout`/`stderr` and
  * `succeeded` describe the consumer; `succeeded` also requires the producer
- * to exit 0.
+ * to exit 0. With `stdoutFile` the consumer's stdout streams to that file
+ * (and `stdout` is empty).
  */
 export async function runPiped(
-  producer: { executable: string; args: string[] },
+  producer: { executable: string; args: string[]; cwd?: string },
   consumer: { executable: string; args: string[] },
-  options?: { env?: NodeJS.ProcessEnv; signal?: AbortSignal }
+  options?: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; stdoutFile?: string }
 ): Promise<PipedProcessResult> {
   const context = operationStorage.getStore();
   const signal = options?.signal ?? context?.signal;
   if (signal?.aborted) throw new OperationCancelledError();
 
   const proc = spawn(producer.executable, producer.args, {
+    cwd: producer.cwd,
     env: options?.env ?? process.env,
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
@@ -373,7 +375,7 @@ export async function runPiped(
   let consumerResult: ProcessResult;
   try {
     consumerResult = await new Promise<ProcessResult>((resolve, reject) => {
-      spawnTracked(consumer.executable, consumer.args, { env: options?.env, signal, stdinStream: proc.stdout! }, (exitCode, stdout, stderr) => {
+      spawnTracked(consumer.executable, consumer.args, { env: options?.env, signal, stdinStream: proc.stdout!, stdoutFile: options?.stdoutFile }, (exitCode, stdout, stderr) => {
         resolve({ exitCode, stdout: stdout.toString('utf-8'), stderr, succeeded: exitCode === 0 });
       }, reject);
     });

@@ -217,6 +217,14 @@ export const ArchiveService = {
 import * as path from 'path';
 import * as fs from 'fs';
 import { run, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
+import { assertWindowsSupports, sevenZipStreamType, sevenZipToFile, windowsSevenZip } from './windowsArchiveTools';
+
+/** 7-Zip for this standalone format on Windows (null elsewhere) and its type name. */
+function windowsStandalone(format: ArchiveFormat): { sevenZip: string; type: string } | null {
+  const sevenZip = windowsSevenZip();
+  const type = sevenZipStreamType(format);
+  return sevenZip && type ? { sevenZip, type } : null;
+}
 
 function standaloneToolName(format: ArchiveFormat): string {
   switch (format) {
@@ -259,6 +267,7 @@ async function standaloneUncompressedSize(archivePath: string, format: ArchiveFo
 }
 
 async function standaloneCompressorList(archivePath: string, format: ArchiveFormat): Promise<ArchiveItem[]> {
+  assertWindowsSupports(format, 'read');
   // Standalone compressors contain a single file
   const baseName = path.basename(archivePath);
   const ext = '.' + format;
@@ -290,9 +299,11 @@ async function standaloneCompressorExtract(
   format: ArchiveFormat,
   options: ExtractOptions
 ): Promise<void> {
+  assertWindowsSupports(format, 'read');
+  const windows = windowsStandalone(format);
   const toolName = standaloneToolName(format);
-  const toolPath = findTool(toolName);
-  if (!toolPath) {
+  const toolPath = windows ? null : findTool(toolName);
+  if (!windows && !toolPath) {
     throw new Error(`${toolName} not found. Install it via Homebrew: brew install ${toolName}`);
   }
 
@@ -308,7 +319,13 @@ async function standaloneCompressorExtract(
     throw new Error(`${outputName} already exists in the destination and overwrite is off.`);
   }
 
-  const result = await runToFile(toolPath, ['-d', '-c', archivePath], outputPath, { removeOnFailure: true });
+  if (windows) {
+    const args = ['x', '-so', `-t${windows.type}`, '--', archivePath];
+    await sevenZipToFile(windows.sevenZip, args, outputPath, 'Extraction failed');
+    return;
+  }
+
+  const result = await runToFile(toolPath!, ['-d', '-c', archivePath], outputPath, { removeOnFailure: true });
   if (!result.succeeded) {
     throw new Error(`Extraction failed: ${result.stderr}`);
   }
@@ -320,13 +337,21 @@ async function standaloneCompressorCreate(
   format: ArchiveFormat,
   level: number
 ): Promise<void> {
+  assertWindowsSupports(format, 'create');
+  const nativeLevel = nativeCompressionLevel(format, level);
+  const windows = windowsStandalone(format);
+  if (windows) {
+    const args = ['a', `-t${windows.type}`, `-mx=${nativeLevel}`, '-spd', '-an', '-so', '--', sourcePath];
+    await sevenZipToFile(windows.sevenZip, args, outputPath, 'Archive creation failed');
+    return;
+  }
+
   const toolName = standaloneToolName(format);
   const toolPath = findTool(toolName);
   if (!toolPath) {
     throw new Error(`${toolName} not found. Install it via Homebrew: brew install ${toolName}`);
   }
 
-  const nativeLevel = nativeCompressionLevel(format, level);
   const args = format === 'br'
     ? ['-q', String(nativeLevel), '-c', sourcePath]
     : [`-${nativeLevel}`, '-c', sourcePath];
@@ -341,6 +366,13 @@ async function standaloneCompressorTest(
   archivePath: string,
   format: ArchiveFormat
 ): Promise<{ success: boolean; output: string }> {
+  assertWindowsSupports(format, 'read');
+  const windows = windowsStandalone(format);
+  if (windows) {
+    const result = await run(windows.sevenZip, ['t', `-t${windows.type}`, '--', archivePath], { env: parseableEnv() });
+    return { success: result.succeeded, output: result.stdout + result.stderr };
+  }
+
   const toolName = standaloneToolName(format);
   const toolPath = findTool(toolName);
   if (!toolPath) {

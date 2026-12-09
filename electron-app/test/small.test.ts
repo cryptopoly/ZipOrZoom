@@ -6,7 +6,7 @@ import * as path from 'path';
 import { ArchiveService } from '../src/main/services/archiveService';
 import { RarHandler } from '../src/main/services/rarHandler';
 import type { ArchiveFormat } from '../src/main/services/types';
-import { exec, needs, needsSevenZip, tempDir, tool, writeTree } from './helpers';
+import { exec, needs, needsCompressor, needsSevenZip, tempDir, tool, writeTree } from './helpers';
 
 const CONTENT = Array.from({ length: 20_000 }, (_, i) => `${i + 1}`).join('\n') + '\n';
 
@@ -30,9 +30,9 @@ for (const level of [10, -1, 2.5, Number.NaN]) {
 }
 
 const levelZeroCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
-  { format: 'bz2', ext: 'bz2', skip: needs('bzip2') },
-  { format: 'tarBz2', ext: 'tar.bz2', skip: needs('bzip2') },
-  { format: 'gz', ext: 'gz', skip: needs('gzip') },
+  { format: 'bz2', ext: 'bz2', skip: needsCompressor('bzip2') },
+  { format: 'tarBz2', ext: 'tar.bz2', skip: needsCompressor('bzip2') },
+  { format: 'gz', ext: 'gz', skip: needsCompressor('gzip') },
   { format: 'zst', ext: 'zst', skip: needs('zstd') },
   { format: 'lz4', ext: 'lz4', skip: needs('lz4') },
 ];
@@ -47,8 +47,8 @@ for (const { format, ext, skip } of levelZeroCases) {
 }
 
 const sizeCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
-  { format: 'gz', ext: 'gz', skip: needs('gzip') },
-  { format: 'xz', ext: 'xz', skip: needs('xz') },
+  { format: 'gz', ext: 'gz', skip: needsCompressor('gzip') },
+  { format: 'xz', ext: 'xz', skip: needsCompressor('xz') },
   { format: 'zst', ext: 'zst', skip: needs('zstd') },
 ];
 

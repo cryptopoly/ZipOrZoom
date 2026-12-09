@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ArchiveService } from '../src/main/services/archiveService';
 import type { ArchiveFormat } from '../src/main/services/types';
-import { exec, needs, tempDir, tool, windowsTarUnicode, writeRawZip, writeTree } from './helpers';
+import { exec, needs, tempDir, tool, writeRawZip, writeTree } from './helpers';
 
 const TRICKY = ['two  spaces.txt', ' lead.txt', 'trail .txt', 'naïve café.txt', '日本語.txt'];
 
@@ -49,13 +49,13 @@ const EXPECTED_TAR = [
 ].map((p) => p.normalize('NFC')).sort();
 
 const tarCases: Array<{ format: ArchiveFormat; ext: string; skip: string | false }> = [
-  { format: 'tar', ext: 'tar', skip: windowsTarUnicode },
-  { format: 'tarGz', ext: 'tar.gz', skip: windowsTarUnicode },
-  { format: 'tarBz2', ext: 'tar.bz2', skip: windowsTarUnicode },
-  { format: 'tarXz', ext: 'tar.xz', skip: windowsTarUnicode },
-  { format: 'tarZst', ext: 'tar.zst', skip: windowsTarUnicode || needs('zstd') },
-  { format: 'tarLz4', ext: 'tar.lz4', skip: windowsTarUnicode || needs('lz4') },
-  { format: 'tarBr', ext: 'tar.br', skip: windowsTarUnicode || needs('brotli') },
+  { format: 'tar', ext: 'tar', skip: false },
+  { format: 'tarGz', ext: 'tar.gz', skip: false },
+  { format: 'tarBz2', ext: 'tar.bz2', skip: false },
+  { format: 'tarXz', ext: 'tar.xz', skip: false },
+  { format: 'tarZst', ext: 'tar.zst', skip: needs('zstd') },
+  { format: 'tarLz4', ext: 'tar.lz4', skip: needs('lz4') },
+  { format: 'tarBr', ext: 'tar.br', skip: needs('brotli') },
 ];
 
 for (const { format, ext, skip } of tarCases) {
