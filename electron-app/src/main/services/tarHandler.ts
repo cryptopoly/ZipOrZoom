@@ -3,8 +3,9 @@ import * as path from 'path';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
 import { execFileSync } from 'child_process';
-import { run, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
+import { run, runPiped, runToFile, findTool, findSevenZip, parseableEnv } from './processRunner';
 import { listWithSevenZip } from './sevenZipHandler';
+import { assertWindowsSupports, pipeToFile, sevenZipStreamType, sevenZipToFile, windowsSevenZip } from './windowsArchiveTools';
 import { nativeCompressionLevel } from './compressionLevel';
 import type { ArchiveItem, ArchiveFormat, ExtractOptions, CreateArchiveOptions } from './types';
 import { resolveArchiveSourceContext, escapeGlobPattern } from './archiveSourceContext';
@@ -104,6 +105,7 @@ export const TarHandler = {
   // ──────────────────────────────────────────────────────────
 
   async listContents(archivePath: string, format: ArchiveFormat): Promise<ArchiveItem[]> {
+    assertWindowsSupports(format, 'read');
     // 7-Zip reports exact names; bsdtar's verbose listing escapes non-ASCII,
     // appends ` -> target` to links and is split on whitespace, so it is only
     // the fallback.
@@ -140,7 +142,13 @@ export const TarHandler = {
   // ──────────────────────────────────────────────────────────
 
   async extract(archivePath: string, format: ArchiveFormat, options: ExtractOptions): Promise<void> {
+    assertWindowsSupports(format, 'read');
     fs.mkdirSync(options.destination, { recursive: true });
+
+    const sevenZip = windowsSevenZip();
+    if (sevenZip) {
+      return extractWithSevenZip(archivePath, format, options, sevenZip);
+    }
 
     let args: string[];
 
@@ -189,8 +197,14 @@ export const TarHandler = {
     format: ArchiveFormat,
     options: CreateArchiveOptions
   ): Promise<void> {
+    assertWindowsSupports(format, 'create');
     const sourceContext = resolveArchiveSourceContext(sources);
     const level = options.compressionLevel;
+
+    const sevenZip = windowsSevenZip();
+    if (sevenZip) {
+      return createWithSevenZip(outputPath, sourceContext.cwd, sourceContext.inputs, format, level, sevenZip);
+    }
 
     // For external compressors or custom compression levels, create a plain tar then compress
     if (needsExternalCompressor(format) || (format !== 'tar' && level !== 6)) {
@@ -223,6 +237,12 @@ export const TarHandler = {
   // ──────────────────────────────────────────────────────────
 
   async test(archivePath: string, format: ArchiveFormat): Promise<{ success: boolean; output: string }> {
+    assertWindowsSupports(format, 'read');
+    const sevenZip = windowsSevenZip();
+    if (sevenZip) {
+      return testWithSevenZip(archivePath, format, sevenZip);
+    }
+
     let args: string[];
 
     if (needsExternalCompressor(format)) {
@@ -246,17 +266,6 @@ export const TarHandler = {
 // ──────────────────────────────────────────────────────────
 //  7-Zip listing
 // ──────────────────────────────────────────────────────────
-
-/** 7-Zip's type name for the compression layer it can decode itself. */
-function sevenZipCompressionType(format: ArchiveFormat): string | null {
-  switch (format) {
-    case 'tarGz': return 'gzip';
-    case 'tarBz2': return 'bzip2';
-    case 'tarXz': return 'xz';
-    case 'tarZst': return 'zstd';
-    default: return null;
-  }
-}
 
 /**
  * macOS bsdtar stores extended attributes as `._name` AppleDouble entries and
@@ -282,7 +291,7 @@ async function listTarStreamWithSevenZip(archivePath: string, format: ArchiveFor
 
   // Compressed tar: decompress to a pipe and list the tar stream.
   let producer: { executable: string; args: string[] };
-  const sevenZipType = sevenZipCompressionType(format);
+  const sevenZipType = sevenZipStreamType(format);
   if (sevenZipType) {
     producer = { executable: sevenZip, args: ['x', '-so', `-t${sevenZipType}`, '--', archivePath] };
   } else {
@@ -294,6 +303,84 @@ async function listTarStreamWithSevenZip(archivePath: string, format: ArchiveFor
     producer = { executable: compressor, args: ['-d', '-c', '--', archivePath] };
   }
   return listWithSevenZip(archivePath, { type: 'tar', stripDotSlash: true, producer });
+}
+
+// ──────────────────────────────────────────────────────────
+//  7-Zip create / extract / test (Windows)
+// ──────────────────────────────────────────────────────────
+
+/** `7z x -so` of the compression layer, or null for a plain tar. */
+function sevenZipDecompressor(archivePath: string, format: ArchiveFormat, sevenZip: string): { executable: string; args: string[] } | null {
+  const type = sevenZipStreamType(format);
+  return type ? { executable: sevenZip, args: ['x', '-so', `-t${type}`, '--', archivePath] } : null;
+}
+
+/**
+ * Tar with 7-Zip to stdout, piped through 7-Zip's compressor when needed.
+ * -snl keeps symlinks as links (as tar does), -mm=pax writes long and
+ * non-ASCII names as UTF-8 PAX records, -spd keeps names literal.
+ */
+async function createWithSevenZip(
+  outputPath: string,
+  cwd: string,
+  inputs: string[],
+  format: ArchiveFormat,
+  level: number,
+  sevenZip: string
+): Promise<void> {
+  const tarArgs = ['a', '-ttar', '-snl', '-mm=pax', '-spd', '-an', '-so', '--', ...inputs];
+  const type = sevenZipStreamType(format);
+  if (!type) {
+    await sevenZipToFile(sevenZip, tarArgs, outputPath, 'Archive creation failed', cwd);
+    return;
+  }
+  const compressArgs = ['a', `-t${type}`, `-mx=${nativeCompressionLevel(format, level)}`, '-si', '-so', '-an'];
+  await pipeToFile(
+    { executable: sevenZip, args: tarArgs, cwd },
+    { executable: sevenZip, args: compressArgs },
+    outputPath,
+    'Archive creation failed'
+  );
+}
+
+async function extractWithSevenZip(
+  archivePath: string,
+  format: ArchiveFormat,
+  options: ExtractOptions,
+  sevenZip: string
+): Promise<void> {
+  const producer = sevenZipDecompressor(archivePath, format, sevenZip);
+  let selected: string[] = [];
+  if (options.selectedPaths?.length) {
+    // 7-Zip matches names verbatim (-spd), but listings strip a leading `./`.
+    const listed = await listWithSevenZip(archivePath, { type: 'tar', producer: producer ?? undefined });
+    const stored = new Set(listed.map((item) => item.path));
+    selected = options.selectedPaths.map((name) => storedSpelling(name, stored));
+  }
+
+  const args = ['x', '-ttar', options.overwriteExisting ? '-aoa' : '-aos', `-o${options.destination}`, '-spd'];
+  let result;
+  if (producer) {
+    const piped = await runPiped(producer, { executable: sevenZip, args: [...args, '-si', '--', ...selected] }, { env: parseableEnv() });
+    result = piped.producerExitCode !== 0
+      ? { exitCode: piped.producerExitCode, stderr: piped.producerStderr }
+      : piped;
+  } else {
+    result = await run(sevenZip, [...args, '--', archivePath, ...selected], { env: parseableEnv() });
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(formatProcessFailure('Extraction failed', result));
+  }
+}
+
+async function testWithSevenZip(archivePath: string, format: ArchiveFormat, sevenZip: string): Promise<{ success: boolean; output: string }> {
+  const producer = sevenZipDecompressor(archivePath, format, sevenZip);
+  if (!producer) {
+    const result = await run(sevenZip, ['t', '-ttar', '--', archivePath], { env: parseableEnv() });
+    return { success: result.succeeded, output: result.stdout + result.stderr };
+  }
+  const result = await runPiped(producer, { executable: sevenZip, args: ['t', '-ttar', '-si'] }, { env: parseableEnv() });
+  return { success: result.succeeded, output: result.producerStderr + result.stdout + result.stderr };
 }
 
 // ──────────────────────────────────────────────────────────
